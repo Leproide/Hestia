@@ -18,9 +18,11 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Run as root from an extracted release package (hestia-X.Y.Z.zip):
+# Easiest: sudo bash get-hestia.sh (downloads, verifies, runs this script).
+# From an extracted release package (hestia-X.Y.Z.zip), as root:
 #
-#   ./install.sh --domain hestia.example.org [--email you@example.org]
+#   sudo bash install.sh          guided: asks domain, certificate, admin
+#   sudo bash install.sh --domain hestia.example.org --email you@example.org --yes
 #
 # Options
 #   --domain NAME        public DNS name (A/AAAA record must point here)
@@ -28,14 +30,18 @@
 #   --tls MODE           letsencrypt (default) | custom
 #   --cert FILE --key FILE   certificate and key for --tls custom
 #   --listen ADDR        local API address (default 127.0.0.1:8095)
-#   --pubkey FILE        trusted update key (update.pub) for web updates
-#   --repo-url URL       release repository for update checks (optional)
+#   --pubkey FILE        trusted update key (default: update.pub in the package)
+#   --repo-url URL       release repository for update checks
+#                        (default: the repository the package was built for)
+#   --no-update-check    do not configure the daily update check
 #   --restore FILE       restore an exported archive instead of creating
 #                        the first administrator (server migration)
 #   --adopt              upgrade an existing Hestia 1.x installation
 #   --repair             re-run the system configuration of an install
 #   --allow-unsigned     accept a package without a valid signature
-#   --yes                do not ask before installing packages
+#   --lang en|it         language of the guided setup (default: asked)
+#   --yes                no questions: needs --domain (and --restore or a
+#                        terminal for the first administrator)
 #
 # The script is idempotent: an interrupted run can simply be started again.
 # It never overwrites existing data: an existing installation is refused
@@ -55,7 +61,10 @@ export HESTIA_TEST_ROOT="$ROOT"
 PKG="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 DOMAIN="" EMAIL="" TLS="letsencrypt" CERT="" KEY="" LISTEN="127.0.0.1:8095"
-PUBKEY="" REPO="" RESTORE="" ADOPT=0 REPAIR=0 ALLOW_UNSIGNED=0 YES=0
+# Release repository for update checks; build-package.sh --repo rewrites it.
+DEFAULT_REPO="https://github.com/Leproide/Hestia"
+PUBKEY="" REPO="$DEFAULT_REPO" RESTORE="" ADOPT=0 REPAIR=0 ALLOW_UNSIGNED=0 YES=0
+UI_LANG=""
 
 c_bold=$'\e[1m' c_red=$'\e[31m' c_green=$'\e[32m' c_yellow=$'\e[33m' c_off=$'\e[0m'
 [[ -t 1 ]] || { c_bold="" c_red="" c_green="" c_yellow="" c_off=""; }
@@ -81,10 +90,12 @@ while [[ $# -gt 0 ]]; do
     --listen) LISTEN="$2"; shift 2 ;;
     --pubkey) PUBKEY="$(realpath "$2")"; shift 2 ;;
     --repo-url) REPO="$2"; shift 2 ;;
+    --no-update-check) REPO=""; shift ;;
     --restore) RESTORE="$(realpath "$2")"; shift 2 ;;
     --adopt) ADOPT=1; shift ;;
     --repair) REPAIR=1; shift ;;
     --allow-unsigned) ALLOW_UNSIGNED=1; shift ;;
+    --lang) UI_LANG="$2"; shift 2 ;;
     --yes|-y) YES=1; shift ;;
     -h|--help) usage ;;
     *) die "unknown option $1 (see --help)" ;;
@@ -92,6 +103,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 R() { printf '%s%s' "$ROOT" "$1"; }
+# L "english" "italiano": text in the language of the guided setup.
+L() { if [[ "$UI_LANG" == it ]]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
 LIB="$(R /usr/local/lib/hestia/hestia-server)"
 STATE="$(R /etc/hestia/.installed)"
 DATA="$(R /var/lib/hestia/data.json)"
@@ -105,7 +118,7 @@ ask() { # ask "question" default -> REPLY
 confirm() { # confirm "question" default(y/n)
   local def="${2:-n}"
   if (( YES )) || [[ ! -t 0 ]]; then [[ "$def" == y ]]; return; fi
-  local a; read -r -p "$1 [$( [[ $def == y ]] && echo Y/n || echo y/N )]: " a || true
+  local a; read -r -p "$1 [$( [[ $def == y ]] && L Y/n S/n || L y/N s/N )]: " a || true
   a="${a:-$def}"; [[ "${a,,}" == y* || "${a,,}" == s* ]]
 }
 as_hestia() { # run hestia-server as the service user (keeps the terminal)
@@ -177,7 +190,18 @@ verify_package() {
   grep -q "bin/hestia-server-linux-$ARCH\$" "$TMPD/sums" || die "the binary for $ARCH is not listed in the manifest"
   info "checksums: OK"
 }
+# No --pubkey: use the publisher key shipped in the package (trust on first
+# use: it is pinned in /etc/hestia/update.pub and every later web update
+# must be signed with it). get-hestia.sh passes its own embedded key.
+BUNDLED=0
+if [[ -z "$PUBKEY" && -f "$PKG/update.pub" && $ALLOW_UNSIGNED -eq 0 ]]; then
+  PUBKEY="$PKG/update.pub"; BUNDLED=1
+fi
 verify_package
+if (( BUNDLED )); then
+  kid="$(awk '$1=="hestia-update-pub-v1"{print $2; exit}' "$PUBKEY" | base64 -d | sha256sum | cut -c1-16)"
+  info "publisher key $kid (shipped in the package: compare it with the README of $REPO for an independent check)"
+fi
 chmod 0755 "$BIN"
 "$BIN" version >/dev/null || die "the $ARCH binary does not run on this machine"
 VERSION="$("$BIN" version | awk '{print $2}')"
@@ -218,7 +242,49 @@ if (( ADOPT )); then
 fi
 
 # ---------------------------------------------------------- parameters --
-if [[ -z "$DOMAIN" ]]; then ask "Public DNS name of this server (e.g. hestia.example.org)"; DOMAIN="${REPLY,,}"; fi
+WIZARD=0
+if [[ -z "$DOMAIN" ]]; then
+  (( ! YES )) && [[ -t 0 ]] || die "--domain is required when there is no terminal (or with --yes)"
+  WIZARD=1
+  if [[ -z "$UI_LANG" ]]; then
+    ask "Language / Lingua: 1 = English, 2 = Italiano" "$( [[ "${LANG:-}" == it* ]] && echo 2 || echo 1 )"
+    [[ "$REPLY" == 2 || "${REPLY,,}" == it* ]] && UI_LANG=it || UI_LANG=en
+  fi
+  step "$(L "Guided setup" "Installazione guidata")"
+  info "$(L "A few questions; press Enter to accept the value in [brackets]." "Poche domande; premi Invio per accettare il valore tra [parentesi].")"
+  info "$(L "Before starting: a DNS name (e.g. lists.example.org) must point to this server," "Prima di iniziare: un nome DNS (es. liste.example.org) deve puntare a questo server")"
+  info "$(L "and ports 80 and 443 must be reachable from the Internet for a free certificate." "e le porte 80 e 443 devono essere raggiungibili da Internet per il certificato gratuito.")"
+  while :; do
+    ask "$(L "1/4  Address of this server (DNS name)" "1/4  Indirizzo di questo server (nome DNS)")"; DOMAIN="${REPLY,,}"
+    [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] && break
+    warn "$(L "'$DOMAIN' is not a valid DNS name (example: lists.example.org)" "'$DOMAIN' non è un nome DNS valido (esempio: liste.example.org)")"
+  done
+  if [[ -z "$CERT" ]]; then
+    ask "$(L "2/4  Certificate: 1 = free automatic (Let's Encrypt), 2 = my own files" "2/4  Certificato: 1 = gratuito automatico (Let's Encrypt), 2 = file miei")" 1
+    if [[ "$REPLY" == 2 ]]; then
+      TLS=custom
+      ask "$(L "     Certificate file (fullchain .pem)" "     File del certificato (fullchain .pem)")"; CERT="$REPLY"
+      ask "$(L "     Private key file (.pem)" "     File della chiave privata (.pem)")"; KEY="$REPLY"
+    else
+      ask "$(L "     E-mail for certificate expiry notices (optional)" "     E-mail per gli avvisi di scadenza del certificato (facoltativa)")" "$EMAIL"; EMAIL="$REPLY"
+    fi
+  fi
+  if [[ -z "$RESTORE" ]]; then
+    ask "$(L "3/4  New installation, or restore a backup (.hbk)? Enter = new, or the backup file path" "3/4  Installazione nuova o ripristino di un backup (.hbk)? Invio = nuova, oppure il percorso del backup")" ""
+    [[ -n "$REPLY" ]] && RESTORE="$(realpath "$REPLY" 2>/dev/null || echo "$REPLY")"
+  fi
+  if [[ -n "$REPO" ]]; then
+    confirm "$(L "4/4  Check $REPO daily for signed updates (installed only when you confirm in the web UI)?" "4/4  Controllare ogni giorno $REPO per aggiornamenti firmati (installati solo quando confermi dal web)?")" y || REPO=""
+  fi
+  printf '\n'
+  info "$(L "Domain:       " "Dominio:      ")$DOMAIN"
+  info "$(L "Certificate:  " "Certificato:  ")$([[ $TLS == custom ]] && echo "$(L "own files" "file tuoi") ($CERT)" || echo "Let's Encrypt${EMAIL:+ ($EMAIL)}")"
+  info "$(L "Data:         " "Dati:         ")$([[ -n $RESTORE ]] && echo "$(L "restore" "ripristino") $RESTORE" || L "new (you will create the administrator next)" "nuovi (subito dopo crei l'amministratore)")"
+  info "$(L "Updates:      " "Aggiornamenti: ")${REPO:-$(L "manual uploads only" "solo caricamento manuale")}"
+  confirm "$(L "Proceed?" "Procedo?")" y || die "$(L "aborted: nothing was changed" "annullato: non è stato modificato nulla")"
+fi
+[[ "$UI_LANG" == it ]] || UI_LANG=en
+export HESTIA_LANG="$UI_LANG"
 [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || die "invalid domain '$DOMAIN'"
 [[ "$LISTEN" =~ ^127\.0\.0\.1:([0-9]{4,5})$ ]] && (( BASH_REMATCH[1] >= 1024 && BASH_REMATCH[1] <= 65535 )) \
   || die "--listen must be 127.0.0.1:PORT with PORT 1024-65535"
@@ -235,9 +301,16 @@ case "$TLS" in
   *) die "--tls must be letsencrypt or custom" ;;
 esac
 if [[ -n "$RESTORE" ]]; then [[ -f "$RESTORE" ]] || die "archive $RESTORE not found"; fi
+if [[ -n "$REPO" ]]; then
+  [[ "$REPO" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+(\.git)?/?$ ]] || die "invalid --repo-url '$REPO'"
+fi
+if [[ -z "$ROOT" && "$TLS" == letsencrypt ]] && ! getent ahosts "$DOMAIN" >/dev/null 2>&1; then
+  warn "$(L "$DOMAIN does not resolve yet: Let's Encrypt will fail until its DNS record points to this server" "$DOMAIN non risolve ancora: Let's Encrypt fallirà finché il record DNS non punta a questo server")"
+  confirm "$(L "Continue anyway?" "Continuo comunque?")" n || die "$(L "create the DNS record for $DOMAIN and run the installer again" "crea il record DNS per $DOMAIN e rilancia l'installer")"
+fi
 
 # --------------------------------------------------------- dependencies --
-step "Dependencies"
+step "$(L "Dependencies" "Dipendenze")"
 need=()
 command -v nginx >/dev/null || need+=(nginx)
 [[ "$TLS" == letsencrypt ]] && ! command -v certbot >/dev/null && need+=(certbot)
@@ -246,7 +319,7 @@ command -v curl >/dev/null || need+=(curl)
 command -v runuser >/dev/null || need+=(util-linux)
 if (( ${#need[@]} )); then
   info "missing: ${need[*]}"
-  confirm "Install them with $PM now?" y || die "install ${need[*]} and run the installer again"
+  confirm "$(L "Install them with $PM now?" "Li installo ora con $PM?")" y || die "install ${need[*]} and run the installer again"
   if [[ $PM == apt ]]; then
     DEBIAN_FRONTEND=noninteractive apt-get update -q
     DEBIAN_FRONTEND=noninteractive apt-get install -y -q "${need[@]}"
@@ -267,7 +340,7 @@ if [[ -z "$ROOT" ]] && ss -ltnH "sport = :$port" 2>/dev/null | grep -q . && ! sy
 fi
 
 # --------------------------------------------------------------- install --
-step "Installing Hestia $VERSION"
+step "$(L "Installing Hestia $VERSION" "Installazione di Hestia $VERSION")"
 install -d -m 0755 "$(R /usr/local/lib/hestia)"
 install -m 0755 "$BIN" "$LIB.new" && mv -f "$LIB.new" "$LIB"
 install -d -m 0750 "$(R /etc/hestia)"
@@ -304,28 +377,28 @@ fi
 info_json="$("$LIB" info --data "$DATA")"
 users="$(sed -nE 's/.*"users":([0-9]+).*/\1/p' <<<"$info_json")"
 if [[ -n "$users" && "$users" -gt 0 ]]; then
-  step "Data already present ($users users): kept"
+  step "$(L "Data already present ($users users): kept" "Dati già presenti ($users utenti): mantenuti")"
 elif [[ -n "$RESTORE" ]]; then
-  step "Restoring $RESTORE"
-  info "enter the password chosen when the archive was exported"
+  step "$(L "Restoring $RESTORE" "Ripristino di $RESTORE")"
+  info "$(L "enter the password chosen when the archive was exported" "inserisci la password scelta quando hai esportato l'archivio")"
   "$LIB" import --archive "$RESTORE" --force
   as_hestia settings --data "$DATA" --public-url "https://$DOMAIN"
 else
-  step "First administrator"
+  step "$(L "First administrator" "Primo amministratore")"
   as_hestia setup --data "$DATA" --public-url "https://$DOMAIN"
 fi
 if [[ -n "$REPO" ]]; then as_hestia settings --data "$DATA" --repo-url "$REPO"; fi
 
 pairfile=""
 admin="$("$LIB" info --data "$DATA" | sed -nE 's/.*"admins":\["([^"]+)".*/\1/p')"
-if [[ -n "$admin" ]] && confirm "Show a QR code to pair the Android app of '$admin' now?" n; then
+if [[ -n "$admin" ]] && confirm "$(L "Show a QR code to pair the Android app of '$admin' now?" "Mostrare ora un QR code per associare l'app Android di '$admin'?")" n; then
   pairfile="$TMPD/pairing.txt"
   install -m 0600 /dev/null "$pairfile"
   as_hestia pairing-code --data "$DATA" --user "$admin" > "$pairfile"
 fi
 
 # ----------------------------------------------------------------- start --
-step "Starting the service"
+step "$(L "Starting the service" "Avvio del servizio")"
 "$LIB" system apply --start
 ok=0
 for _ in $(seq 1 30); do
@@ -351,15 +424,17 @@ if [[ -z "$ROOT" ]]; then
 fi
 echo "$VERSION" > "$STATE"
 
-step "Hestia $VERSION is installed"
-info "Web UI:   https://$DOMAIN"
-info "Service:  systemctl status hestia      Logs: journalctl -u hestia"
+step "$(L "Hestia $VERSION is installed" "Hestia $VERSION è installato")"
+info "$(L "Web UI:   https://$DOMAIN  (sign in with the administrator you just created)" "Web:      https://$DOMAIN  (accedi con l'amministratore appena creato)")"
+info "$(L "App:      Settings > Sessions and devices > Pair an app, then scan the QR code with Hestia for Android" "App:      Impostazioni > Sessioni e dispositivi > Associa un'app, poi inquadra il QR code con Hestia per Android")"
+info "$(L "Service:  systemctl status hestia      Logs: journalctl -u hestia" "Servizio: systemctl status hestia      Log: journalctl -u hestia")"
 if [[ -f "$(R /etc/hestia/update.pub)" ]]; then
-  info "Updates:  web UI > Admin > System (packages signed with key $("$LIB" version >/dev/null; cat "$(R /etc/hestia/update.pub)" | sed -nE 's/^# Hestia update signing key //p'))"
+  kid="$(awk '$1=="hestia-update-pub-v1"{print $2; exit}' "$(R /etc/hestia/update.pub)" | base64 -d | sha256sum | cut -c1-16)"
+  info "$(L "Updates:  web UI > Admin > System, signed packages only (key $kid)${REPO:+, checked daily at $REPO}" "Aggiorn.: web > Admin > Sistema, solo pacchetti firmati (chiave $kid)${REPO:+, controllo giornaliero su $REPO}")"
 else
   warn "no update key installed: web updates stay disabled until you copy update.pub to /etc/hestia/update.pub"
 fi
-info "Backups:  web UI > Admin > System > Export (encrypted archive)"
+info "$(L "Backups:  web UI > Admin > System > Export (encrypted archive)" "Backup:   web > Admin > Sistema > Esporta (archivio cifrato)")"
 if [[ -n "$pairfile" ]]; then
   cat "$pairfile"
 fi

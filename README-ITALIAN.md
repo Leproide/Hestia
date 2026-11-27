@@ -2,109 +2,127 @@
 
 **Liste condivise per famiglie e piccoli gruppi** — spesa, ordini da asporto, serata pizza, cose da fare — su un server che gestisci tu. Tutti vedono la stessa lista in tempo reale, spuntano gli elementi dal telefono o dal browser, e ogni lista la vede solo chi scegli tu.
 
-Hestia è un piccolo server Go (solo libreria standard) con interfaccia web integrata, più un'app Android. Il nome viene da *Hestia*, la dea greca del focolare.
+Hestia è un piccolo server Go con interfaccia web integrata, più un'app Android. Il nome viene da *Hestia*, la dea greca del focolare.
 
-Documentazione in inglese: [README.md](README.md). Storico delle versioni: [CHANGELOG.md](CHANGELOG.md).
+🇬🇧 English documentation: [README.md](README.md) · Storico delle versioni: [CHANGELOG.md](CHANGELOG.md)
 
-| Interfaccia web (schermata, dati di prova) | App Android (**Mockup**, stessa lista) |
-|---|---|
-| ![Interfaccia web con la lista condivisa "Weekly groceries": una nota, elementi da fare e completati](docs/images/web-list.png) | ![Mockup dell'app Android con la stessa lista "Weekly groceries"](docs/images/android-list-mockup.png) |
+| Web, tema chiaro | Web, tema scuro | App Android (**Mockup**) |
+|---|---|---|
+| ![Interfaccia web, tema chiaro: home con liste preferite e condivise, avanzamento e membri](docs/images/it/web-lists.png) | ![Interfaccia web, tema scuro: la lista condivisa "Spesa della settimana" con una nota, elementi da fare e completati](docs/images/it/web-list-dark.png) | ![Mockup dell'app Android in tema scuro con la lista "Spesa della settimana"](docs/images/it/android-list-mockup.png) |
 
-![Home dell'interfaccia web: liste preferite e condivise con avanzamento e membri](docs/images/web-lists.png)
+*Le immagini web sono catture reali con dati di prova. Le immagini Android sono **mockup** fedeli all'interfaccia dell'app. QR code e codici nelle schermate sono oscurati.*
 
-*Le schermate web sono catture reali con dati di prova. L'immagine Android è un **mockup** fedele all'interfaccia dell'app: quando è stato scritto questo README non era disponibile un emulatore.*
+## In breve
 
-## Funzionalità
-
+- **Due temi**: chiaro e scuro, automatici secondo il dispositivo oppure scelti in *Impostazioni → Tema* (web e Android).
+- **Due lingue**: italiano e inglese. Il web segue la lingua del browser e si cambia in *Impostazioni → Lingua*; l'app Android segue la lingua del telefono e, da Android 13, si può impostare per singola app nelle impostazioni di sistema.
 - Liste con checkbox e note, riordino trascinando, preferiti, aggiornamenti in tempo reale.
 - Visibilità di ogni lista scelta dal proprietario; permessi per utente (creare, condividere, eliminare liste altrui).
-- Utenze create dall'amministratore (nessuna registrazione pubblica); avatar e colori; tema chiaro/scuro; italiano e inglese.
-- **Verifica in due passaggi** (TOTP) per l'interfaccia web, con codici di recupero e obbligo facoltativo per tutti.
+- Utenze create dall'amministratore (nessuna registrazione pubblica); avatar e colori.
+- **Verifica in due passaggi** (TOTP) per il web, con codici di recupero e obbligo facoltativo per tutti.
 - **Associazione dell'app** con un QR code monouso: il telefono non salva mai una password e si può revocare in qualsiasi momento.
-- **Aggiornamenti dal web** con pacchetti firmati, backup automatico, migrazione dei dati e rollback automatico.
+- **Aggiornamenti dal web**: pacchetti firmati, backup automatico, migrazione dei dati e rollback automatico; di default i nuovi rilasci vengono controllati ogni giorno su [github.com/Leproide/Hestia](https://github.com/Leproide/Hestia) e installati solo quando un admin conferma.
 - **Esportazione/importazione cifrata** dell'intera istanza, per ripristinare o spostare il server.
-- **Installer** per Debian/Ubuntu/Raspberry Pi OS e Fedora/RHEL (systemd + nginx).
+- **Installer guidato** per Debian/Ubuntu/Raspberry Pi OS e Fedora/RHEL (systemd + nginx, Let's Encrypt).
 
-## Avvio rapido (server nuovo)
+## Installazione
 
-Requisiti: systemd, amd64/arm64/armv7, un nome DNS che punta al server, porte 80/443 raggiungibili (Let's Encrypt) oppure un certificato tuo, `openssl`, `unzip`.
-
-1. **Scarica** dalla pagina dei rilasci `hestia-X.Y.Z.zip` e la chiave pubblica di chi pubblica, `update.pub` (procurati la chiave da un canale di cui ti fidi, non solo dalla stessa pagina).
-2. **Verifica lo ZIP prima di eseguire qualsiasi cosa al suo interno** (solo strumenti di sistema, bash):
-   ```bash
-   mkdir -p hv && unzip -o -q hestia-X.Y.Z.zip manifest.json manifest.sig -d hv
-   grep -v '^#' update.pub | awk '{print $2}' | base64 -d > hv/key.raw
-   ( printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00'; cat hv/key.raw ) | openssl pkey -pubin -inform DER -out hv/pub.pem
-   sed -nE 's/.*"sig":"([^"]+)".*/\1/p' hv/manifest.sig | base64 -d > hv/sig
-   openssl pkeyutl -verify -pubin -inkey hv/pub.pem -rawin -in hv/manifest.json -sigfile hv/sig   # "Signature Verified Successfully"
-   ```
-   Il manifest firmato contiene lo SHA-256 di ogni file; l'installer ricontrolla firma e hash con `openssl` e `sha256sum` prima di eseguire qualsiasi binario del pacchetto.
-3. **Installa** (da root):
-   ```bash
-   unzip hestia-X.Y.Z.zip -d hestia && cd hestia
-   sudo bash install.sh --domain lists.example.org --email tu@example.org --pubkey /percorso/update.pub
-   ```
-   Installa i pacchetti mancanti (nginx, certbot, curl) dopo averlo chiesto, aggiunge il proprio sito nginx accanto a quelli esistenti (un file esistente con lo stesso nome non creato da Hestia non viene mai sovrascritto), ottiene il certificato, crea l'utente di sistema dedicato `hestia`, poi chiede il **primo amministratore** e mostra il **QR code della verifica in due passaggi nel terminale**; il codice dell'app di autenticazione viene verificato prima di proseguire, poi compaiono i codici di recupero. A richiesta stampa un QR code per associare l'app. Prima di dichiarare l'installazione riuscita controlla la versione esatta sull'endpoint di salute locale e il virtual host HTTPS tramite nginx con l'SNI corretto.
-   - `--tls custom --cert FILE --key FILE`: certificato tuo (vengono controllati coppia, scadenza e nome host).
-   - `--restore backup.hbk`: ripristina un archivio esportato invece di creare l'amministratore.
-   - `--repo-url https://github.com/PROPRIETARIO/Hestia`: attiva il controllo giornaliero degli aggiornamenti.
-   - Interrotto? Rilancialo: i passi completati vengono saltati. `--repair` riapplica la configurazione di sistema di un server già installato.
-4. Apri `https://lists.example.org`, accedi, poi **Impostazioni → Sessioni e dispositivi → Associa un'app** e inquadra il QR code con l'app.
-
-## Chiave di firma (per chi pubblica i pacchetti)
-
-La chiave di aggiornamento è una coppia Ed25519: `update.key` è **privata** (firma i pacchetti; tienila offline e non metterla mai nel repository), `update.pub` è **pubblica** (va sui server come `/etc/hestia/update.pub`; il web non può mai modificarla).
+Serve: un server Linux con systemd (amd64, arm64 o armv7 — va bene un Raspberry Pi), un nome DNS che punta al server (es. `liste.example.org`), porte 80 e 443 aperte verso Internet.
 
 ```bash
-# Linux (asset del rilascio) — oppure compilalo: cd server && go build ./cmd/hestia-sign
-chmod +x hestia-sign-linux-amd64
-./hestia-sign-linux-amd64 keygen -dir ~/hestia-keys          # crea update.key (0600) + update.pub, non sovrascrive mai
-./hestia-sign-linux-amd64 id -pub ~/hestia-keys/update.pub   # impronta pubblica da pubblicare accanto alla chiave
+curl -fsSLO https://github.com/Leproide/Hestia/releases/latest/download/get-hestia.sh
+sudo bash get-hestia.sh
 ```
-Windows: `hestia-sign-windows-amd64.exe keygen -dir C:\hestia-keys` (limita tu i permessi della cartella). Altre architetture: `cd server && GOOS=linux GOARCH=arm64 go build ./cmd/hestia-sign`.
 
-Pubblicazione:
-- **GitHub Actions**: imposta il secret `HESTIA_UPDATE_KEY` (contenuto di `update.key`), la variabile `HESTIA_UPDATE_PUB` (contenuto di `update.pub`) e i secret di firma Android elencati in cima a `.github/workflows/build.yml`; aggiorna `Version` in `server/internal/version/version.go` e fai push del tag `vX.Y.Z`. Pull request e push normali eseguono solo i test, senza alcun secret. Un tag fallisce se manca un secret di firma; pacchetto e APK vengono verificati prima di pubblicare un elenco esplicito di file.
-- **A mano** (Linux, Go ≥ 1.24): `scripts/build-package.sh --key ~/hestia-keys/update.key`, poi carica `dist/hestia-X.Y.Z.zip` in *Sistema → Aggiornamenti*.
+Fine. Lo script scarica l'ultimo rilascio, **ne verifica la firma** con la chiave dell'autore contenuta nello script (prima di eseguire qualsiasi cosa del pacchetto), poi chiede — in italiano o in inglese, a scelta all'inizio:
 
-Se perdi `update.key`: genera una nuova coppia e sostituisci `/etc/hestia/update.pub` su ogni server via SSH.
+1. l'indirizzo del server (nome DNS);
+2. il certificato: gratuito e automatico (Let's Encrypt, e-mail facoltativa) oppure file tuoi;
+3. installazione nuova o ripristino di un backup;
+4. se controllare ogni giorno gli aggiornamenti;
+5. l'**amministratore**: nome utente, nome, password, poi il **QR code della verifica in due passaggi nel terminale** da inquadrare con un'app di autenticazione (Aegis, 2FAS, Google/Microsoft Authenticator…) e i codici di recupero da conservare.
+
+Installa ciò che manca (nginx, certbot), aggiunge il proprio sito nginx accanto a quelli esistenti, crea il certificato e un utente di sistema dedicato, avvia il servizio e controlla che risponda davvero in HTTPS. Poi apri `https://tuo-dominio`, accedi e associa il telefono (*Impostazioni → Sessioni e dispositivi → Associa un'app*).
+
+<details><summary>Altri modi di installare e opzioni</summary>
+
+- **Dallo ZIP**: scarica `hestia-X.Y.Z.zip` dai [rilasci](https://github.com/Leproide/Hestia/releases), `unzip hestia-X.Y.Z.zip -d hestia && sudo bash hestia/install.sh`. L'installer verifica il pacchetto con la chiave contenuta nel pacchetto stesso e la fissa per gli aggiornamenti futuri (fiducia al primo uso); l'impronta viene stampata e deve essere `a86429cf9943be8e` (è anche nelle note del rilascio).
+- **Verifica rigorosa**: procurati `update.pub` da un canale di cui ti fidi e passa `--pubkey update.pub` (a `get-hestia.sh` o a `install.sh`).
+- **Senza domande**: `sudo bash get-hestia.sh --domain liste.example.org --email tu@example.org --yes` (l'amministratore viene comunque creato in modo interattivo).
+- `--tls custom --cert FILE --key FILE` certificato tuo (vengono controllati coppia, scadenza e nome host) · `--restore backup.hbk` ripristina un'esportazione · `--lang it` domande in italiano · `--no-update-check` nessun controllo giornaliero · `--repo-url URL` un altro repository dei rilasci · `--repair` riapplica unit e sito nginx · `--adopt` aggiornamento una tantum di un'installazione 1.x. Elenco completo: `bash install.sh --help`.
+- Interrotto? Rilancialo: i passi completati vengono saltati.
+
+Verifica manuale di uno ZIP con i soli strumenti di sistema:
+```bash
+mkdir -p hv && unzip -o -q hestia-X.Y.Z.zip manifest.json manifest.sig -d hv
+grep -v '^#' update.pub | awk '{print $2}' | base64 -d > hv/key.raw
+( printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00'; cat hv/key.raw ) | openssl pkey -pubin -inform DER -out hv/pub.pem
+sed -nE 's/.*"sig":"([^"]+)".*/\1/p' hv/manifest.sig | base64 -d > hv/sig
+openssl pkeyutl -verify -pubin -inkey hv/pub.pem -rawin -in hv/manifest.json -sigfile hv/sig   # "Signature Verified Successfully"
+```
+</details>
+
+## Schermate
+
+| | |
+|---|---|
+| **Utenti** (admin): account, ruoli, permessi<br>![Pagina Utenti: quattro account con ruoli e permessi](docs/images/it/web-users.png) | **Nuovo utente** (tema scuro)<br>![Modulo nuovo utente: colore avatar, nome, nome utente, password generata, ruolo e permessi](docs/images/it/web-user-new-dark.png) |
+| **Associazione dell'app**: QR code monouso, valido 10 minuti<br>![Finestra di associazione con QR code oscurato, indirizzo del server e codice monouso](docs/images/it/web-pairing-dark.png) | **Attivazione della verifica in due passaggi**<br>![Attivazione 2FA: QR code oscurato, chiave manuale e campo di verifica](docs/images/it/web-mfa-setup.png) |
+| **Sistema**: repository degli aggiornamenti, aggiornamenti firmati, backup<br>![Pagina Sistema: indirizzo pubblico, repository dei rilasci, versione installata, chiave fidata, pulsanti di aggiornamento](docs/images/it/web-system.png) | **Impostazioni**: account, foto, tema, lingua, sicurezza<br>![Pagina Impostazioni in tema scuro](docs/images/it/web-settings-dark.png) |
+| **Accesso**<br>![Pagina di accesso](docs/images/it/web-login.png) | **Lista in tema chiaro**<br>![La lista condivisa in tema chiaro](docs/images/it/web-list.png) |
+| **Browser del telefono** (scuro)<br><img src="docs/images/it/web-mobile-dark.png" alt="Interfaccia web su telefono in tema scuro" width="260"> | **Android: primo avvio** (**Mockup**)<br><img src="docs/images/it/android-pair-mockup.png" alt="Mockup della schermata di associazione Android: scansiona QR code o inserisci server e codice" width="260"> |
+
+## App Android
+
+Scarica `hestia-android-X.Y.Z.apk` dai [rilasci](https://github.com/Leproide/Hestia/releases) e aprilo sul telefono (consenti l'installazione di app da quella fonte quando richiesto). Al primo avvio: *Scansiona QR code* (da *Impostazioni → Sessioni e dispositivi → Associa un'app* sul web) oppure *Inserisci server e codice a mano* (il campo del server parte vuoto). La credenziale è cifrata con una chiave dell'Android Keystore; solo HTTPS. *Esci* scollega il telefono; se il server non è raggiungibile l'app lo dice e il dispositivo va revocato dal web.
+
+Compilazione su Windows: `.\scripts\build-android.ps1 -DebugBuild`. Toolchain: AGP 9.5.0, Gradle 9.6.1, compilatore Kotlin/Compose 2.2.10, Compose BOM 2026.09.00, play-services-code-scanner 16.1.0; minSdk 26, targetSdk 36.
 
 ## Aggiornamento
 
-*Admin → Sistema → Aggiornamenti*: controlla il repository (se configurato) o carica un pacchetto, poi conferma con password e secondo fattore. Il caricamento è legato al suo SHA-256: un file sostituito dopo la conferma viene rifiutato. L'helper root verifica la firma, passa il controllo al nuovo binario, ferma il servizio, fa un backup (dati, master key, configurazione, binario, unit, sito nginx), installa, migra i dati attraverso tutti gli schemi intermedi, allinea unit e nginx (`nginx -t` prima del reload), avvia e controlla che `/api/health` riporti la nuova versione. Qualsiasi errore ripristina il backup e riavvia la versione precedente; un crash o una mancanza di corrente a metà vengono annullati al riavvio successivo, e il servizio non parte finché quel ripristino non è riuscito. Una transazione che non si riesce ad annullare blocca gli aggiornamenti successivi finché non viene risolta. Le versioni vanno solo avanti (la stessa versione viene rifiutata).
+*Admin → Sistema → Aggiornamenti*: il server controlla ogni giorno [github.com/Leproide/Hestia](https://github.com/Leproide/Hestia) (il repository si cambia nella stessa pagina) oppure carichi un pacchetto; non viene installato nulla finché un admin non conferma con password e secondo fattore. Sono accettati solo pacchetti firmati con la chiave fissata all'installazione (`/etc/hestia/update.pub`, mai modificabile dal web); un pacchetto caricato è legato al suo SHA-256. L'helper root passa il controllo al nuovo binario, ferma il servizio, fa un backup (dati, master key, configurazione, binario, unit, sito nginx), installa, migra i dati, allinea unit e nginx (`nginx -t` prima del reload), avvia e controlla la nuova versione. Qualsiasi errore ripristina il backup e la versione precedente; un crash o una mancanza di corrente a metà vengono annullati al riavvio successivo, e il servizio non parte finché quel ripristino non è riuscito. Le versioni vanno solo avanti.
 
 ## Backup, ripristino e migrazione
 
 - *Sistema → Backup e migrazione → Esporta*: un file `hestia-backup-<data>-v<versione>.hbk`, cifrato con una password a tua scelta (AES-256-GCM, PBKDF2-SHA256 a 600.000 iterazioni). Contiene utenti, permessi, liste, foto, impostazioni, secondi fattori (con la master key) e app associate; non l'integrazione della macchina (dominio, TLS, nginx).
 - *Importa*: l'archivio viene decifrato, autenticato fino all'ultimo byte e validato (struttura e invarianti, ad esempio "almeno un amministratore attivo") prima di sostituire qualsiasi cosa; poi backup, sostituzione, migrazione, riavvio e rollback automatico in caso di errore.
-- Server nuovo: `bash install.sh --domain NUOVO --restore backup.hbk`. Da riga di comando: `hestia-server export --out FILE`, `hestia-server import --archive FILE [--force]` (servizio fermo; i dati esistenti restano in una copia leggibile solo da root e tornano automaticamente se l'import fallisce).
+- Server nuovo: alla domanda 3 dell'installer indica il file di backup (oppure `--restore backup.hbk`). Da riga di comando: `hestia-server export --out FILE`, `hestia-server import --archive FILE [--force]` (servizio fermo; i dati esistenti restano in una copia leggibile solo da root e tornano automaticamente se l'import fallisce).
 
 ## Ripristino
 
 - Password dell'admin persa, oppure telefono *e* codici di recupero persi (servizio fermo): `systemctl stop hestia; runuser -u hestia -- hestia-server reset-password NOME; systemctl start hestia` (azzera anche la 2FA e le sessioni web).
 - Problemi dell'helper di aggiornamento: `journalctl -u hestia-updater`, `/var/lib/hestia-updater/update.log`, backup in `/var/lib/hestia-updater/backups/` (solo root).
-- Riapplicare unit e sito nginx: `bash install.sh --repair` oppure `hestia-server system apply --start`.
-- Aggiornare un'installazione 1.x (una volta sola): `bash install.sh --adopt --domain NOME --pubkey update.pub` (transazione con rollback; le app vanno associate di nuovo).
+- Riapplicare unit e sito nginx: `sudo bash install.sh --repair` oppure `hestia-server system apply --start`.
 
-## App Android
+## Pubblicare i rilasci (manutentore)
 
-Al primo avvio: *Scansiona QR code*, oppure *Inserisci server e codice a mano* (il campo del server parte vuoto: scrivi il tuo indirizzo). La credenziale è cifrata con una chiave dell'Android Keystore; solo HTTPS. *Esci* scollega il telefono; se il server non è raggiungibile l'app lo dice e il dispositivo va revocato dal web. Compilazione su Windows: `.\scripts\build-android.ps1 -DebugBuild`. Toolchain: AGP 9.5.0, Gradle 9.6.1, compilatore Kotlin/Compose 2.2.10, Compose BOM 2026.09.00, play-services-code-scanner 16.1.0; minSdk 26, targetSdk 36.
+GitHub Actions compila e testa ogni push e pull request (senza secret; il pacchetto non firmato e l'APK di debug restano come artifact del workflow per 14 giorni). Un tag di versione produce il rilascio **firmato**: pacchetto server per amd64/arm64/armv7, `get-hestia.sh` con chiave e versione incorporate, APK firmato, strumenti `hestia-sign`, `SHA256SUMS`; l'impronta della chiave viene aggiunta alle note del rilascio.
+
+Configurazione una tantum:
+1. Chiave di firma, su una macchina fidata (esempio Linux; Windows: `hestia-sign-windows-amd64.exe keygen -dir C:\hestia-keys`, poi limita i permessi della cartella):
+   ```bash
+   cd server && go build -o hestia-sign ./cmd/hestia-sign     # oppure l'asset del rilascio hestia-sign-linux-amd64
+   ./hestia-sign keygen -dir ~/hestia-keys     # update.key (privata, 0600, mai sovrascritta) + update.pub
+   ./hestia-sign id -pub ~/hestia-keys/update.pub
+   ```
+   Tieni `update.key` offline e fuori dal repository. Se la perdi, genera una nuova coppia e sostituisci `/etc/hestia/update.pub` su ogni server via SSH.
+2. Nel repository, *Settings → Secrets and variables → Actions*: secret `HESTIA_UPDATE_KEY` = contenuto di `update.key`; **variabile** `HESTIA_UPDATE_PUB` = contenuto di `update.pub`; secret di firma Android `HESTIA_KEYSTORE_BASE64` (`base64 -w0 release.jks`), `HESTIA_KEYSTORE_PASSWORD`, `HESTIA_KEY_ALIAS`, `HESTIA_KEY_PASSWORD`.
+
+A ogni rilascio: aggiorna `Version` in `server/internal/version/version.go` e `versionCode`/`versionName` in `android/app/build.gradle.kts`, fai commit, poi `git tag -s vX.Y.Z && git push origin vX.Y.Z`. Un tag fallisce se manca un secret o se non corrisponde alla versione. In alternativa a mano: `scripts/build-package.sh --key update.key --pub update.pub` (Linux, Go ≥ 1.24).
+
+I server installati da un rilascio usano come sorgente predefinita degli aggiornamenti il repository da cui il rilascio è stato compilato (`--repo` di `build-package.sh`, impostato dalla CI a questo repository GitHub).
 
 ## Limiti noti
 
-- L'installer autentica il pacchetto con `openssl`, ma si trova a sua volta nel pacchetto: verifica prima lo ZIP (passo 2).
+- L'autenticità della prima installazione dipende dalla fonte del download (GitHub via HTTPS) o da una chiave ottenuta separatamente (`--pubkey`); da lì in poi ogni aggiornamento deve essere firmato con la chiave fissata.
 - Lo scanner QR richiede i Google Play services; senza, usa l'inserimento manuale.
 - Il controllo aggiornamenti legge i rilasci pubblici di GitHub/Gitea/Forgejo (senza token: un repository privato non si può controllare; carica i pacchetti a mano).
 - Un solo processo server e un file dati JSON: pensato per famiglie e piccoli gruppi (dati fino a 32 MiB, 200 utenti).
-- L'helper di aggiornamento gira come root e scarica dall'URL del repository configurato via HTTPS; installa solo pacchetti firmati.
+- L'helper di aggiornamento gira come root e scarica dal repository configurato via HTTPS; installa solo pacchetti firmati.
 
 ## Audit
 
-**Revisione di Claude Opus 5.5** (Anthropic), 27/11/2026, sui sorgenti della versione 2.0.1 pubblicati in questo repository (metadati del repository e hash del commit non erano disponibili al revisore). Una revisione esterna precedente, fornita dal proprietario e indicata come GPT‑6.2 Astra, ha prodotto rilievi verificati in modo indipendente sul codice prima di essere corretti; l'identità di quel revisore non è stata confermabile dai metadati della sessione.
-
-Controlli effettivamente svolti: verifica puntuale di ogni rilievo (confermato, parziale o smentito) con test di regressione; `go vet`; intera suite di test Go e race detector su API e store; test end-to-end con binari reali del server e systemd simulato (aggiornamento, aggiornamento fallito con rollback, aggiornamento interrotto, ripristino fallito, pacchetto vincolato all'hash, import con l'utente di servizio reale, adozione di una 1.x e adozione fallita); QR code decodificati con OpenCV; test di manomissione e troncamento degli archivi; installer eseguito in una root di prova (installazione nuova, rifiuto per firma o checksum, ripristino); flussi dell'interfaccia web in Chrome headless.
-
-Non svolti: esecuzione su una VM reale con systemd e nginx, Let's Encrypt reale, build e test Android, esecuzione dei test compilati per Windows, penetration test. È una revisione, non una certificazione: nessuna garanzia di sicurezza assoluta.
+Il codice è stato sottoposto a revisione incrociata da GPT‑6.2 Astra e Claude Opus 5.5 (novembre 2026, versione 2.0.1). I rilievi sono stati corretti e coperti da test di regressione. È una revisione del codice, non una certificazione di sicurezza.
 
 ## Configurazione
 

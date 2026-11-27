@@ -263,10 +263,19 @@ func prompt(label, def string) (string, error) {
 	return line, nil
 }
 
+// tr picks the Italian text when the installer runs in Italian
+// (HESTIA_LANG=it); everything else is English.
+func tr(en, it string) string {
+	if strings.HasPrefix(strings.ToLower(os.Getenv("HESTIA_LANG")), "it") {
+		return it
+	}
+	return en
+}
+
 func yes(label string, def bool) bool {
-	d := "y/N"
+	d := tr("y/N", "s/N")
 	if def {
-		d = "Y/n"
+		d = tr("Y/n", "S/n")
 	}
 	ans, err := prompt(label+" ("+d+")", "")
 	if err != nil || ans == "" {
@@ -310,10 +319,10 @@ func cmdSetup(args []string) error {
 		fmt.Println("Users already exist: setup skipped.")
 		return nil
 	}
-	fmt.Println("\n== First administrator ==")
+	fmt.Println(tr("\n== First administrator ==", "\n== Primo amministratore =="))
 	var name string
 	for {
-		in, err := prompt("Username", "admin")
+		in, err := prompt(tr("Username", "Nome utente"), "admin")
 		if err != nil {
 			return err
 		}
@@ -321,9 +330,9 @@ func cmdSetup(args []string) error {
 			name = n
 			break
 		}
-		fmt.Println("2-32 characters: a-z 0-9 . _ -")
+		fmt.Println(tr("2-32 characters: a-z 0-9 . _ -", "2-32 caratteri: a-z 0-9 . _ -"))
 	}
-	display, err := prompt("Display name", name)
+	display, err := prompt(tr("Display name", "Nome visualizzato"), name)
 	if err != nil {
 		return err
 	}
@@ -340,20 +349,21 @@ func cmdSetup(args []string) error {
 		IsAdmin: true, Active: true, CanCreate: true, CanShare: true, CanDeleteOthers: true, CreatedAt: now, Color: "blue"}
 	mfaAll := false
 	if !*skipMFA {
-		fmt.Println("\n== Two-factor authentication (web UI) ==")
+		fmt.Println(tr("\n== Two-factor authentication (web UI) ==", "\n== Verifica in due passaggi (interfaccia web) =="))
 		en, err := mfa.Begin(st.Key(), u, now)
 		if err != nil {
 			return err
 		}
-		fmt.Println("Scan this QR code with an authenticator app (Aegis, 2FAS, Google/Microsoft Authenticator, ...):")
+		fmt.Println(tr("Scan this QR code with an authenticator app (Aegis, 2FAS, Google/Microsoft Authenticator, ...):",
+			"Inquadra questo QR code con un'app di autenticazione (Aegis, 2FAS, Google/Microsoft Authenticator, ...):"))
 		if err := printQR(en.URI); err != nil {
 			return err
 		}
-		fmt.Println("Or enter the key manually:", totp.Group(en.Secret))
-		fmt.Println("(time-based, SHA1, 6 digits, 30 seconds)")
+		fmt.Println(tr("Or enter the key manually:", "Oppure inserisci la chiave a mano:"), totp.Group(en.Secret))
+		fmt.Println(tr("(time-based, SHA1, 6 digits, 30 seconds)", "(basata sul tempo, SHA1, 6 cifre, 30 secondi)"))
 		var codes []string
 		for i := 0; ; i++ {
-			code, err := prompt("Code shown by the app", "")
+			code, err := prompt(tr("Code shown by the app", "Codice mostrato dall'app"), "")
 			if err != nil {
 				return err
 			}
@@ -362,15 +372,16 @@ func cmdSetup(args []string) error {
 				break
 			}
 			if i == 4 {
-				return errors.New("too many wrong codes; run the installer again")
+				return errors.New(tr("too many wrong codes; run the installer again", "troppi codici errati; rilancia l'installer"))
 			}
-			fmt.Println("Wrong code, try again (check the phone clock).")
+			fmt.Println(tr("Wrong code, try again (check the phone clock).", "Codice errato, riprova (controlla l'ora del telefono)."))
 		}
-		fmt.Println("\nRecovery codes (each works once if you lose the phone). Store them now:")
+		fmt.Println(tr("\nRecovery codes (each works once if you lose the phone). Store them now:",
+			"\nCodici di recupero (ognuno vale una volta se perdi il telefono). Conservali ora:"))
 		for _, c := range codes {
 			fmt.Println("   ", c)
 		}
-		mfaAll = yes("\nRequire two-factor authentication for every user?", false)
+		mfaAll = yes(tr("\nRequire two-factor authentication for every user?", "\nRendere obbligatoria la verifica in due passaggi per tutti gli utenti?"), false)
 	}
 	err = st.Update(func(d *store.Data) error {
 		if len(d.Users) > 0 {
@@ -386,7 +397,7 @@ func cmdSetup(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("\nAdministrator %q created.\n", name)
+	fmt.Printf(tr("\nAdministrator %q created.\n", "\nAmministratore %q creato.\n"), name)
 	return nil
 }
 
@@ -433,15 +444,15 @@ func cmdPairing(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Println("\n== Pair the Android app ==")
-	fmt.Println("In the app choose \"Scan QR code\" and frame this code:")
+	fmt.Println(tr("\n== Pair the Android app ==", "\n== Associa l'app Android =="))
+	fmt.Println(tr("In the app choose \"Scan QR code\" and frame this code:", "Nell'app scegli \"Scansiona QR code\" e inquadra questo codice:"))
 	if err := printQR(pairing.URI(server, code)); err != nil {
 		return err
 	}
-	fmt.Println("Or choose \"Enter manually\":")
+	fmt.Println(tr("Or choose \"Enter manually\":", "Oppure scegli \"Inserisci a mano\":"))
 	fmt.Println("   Server:", server)
-	fmt.Println("   Code:  ", code)
-	fmt.Println("Valid once, until", now.Add(pairing.TTL).Format("15:04"), "(10 minutes).")
+	fmt.Println(tr("   Code:  ", "   Codice:"), code)
+	fmt.Println(tr("Valid once, until", "Valido una volta, fino alle"), now.Add(pairing.TTL).Format("15:04"), tr("(10 minutes).", "(10 minuti)."))
 	return nil
 }
 
@@ -993,21 +1004,27 @@ func readNewPassword() (string, error) {
 		pw := strings.TrimRight(line, "\r\n")
 		return pw, auth.ValidatePassword(pw)
 	}
-	p1, err := promptNoEcho(fd, "New password: ")
-	if err != nil {
-		return "", err
+	// On a terminal a typo is answered with another try, not an error.
+	for i := 0; i < 5; i++ {
+		p1, err := promptNoEcho(fd, tr("New password: ", "Nuova password: "))
+		if err != nil {
+			return "", err
+		}
+		if err := auth.ValidatePassword(p1); err != nil {
+			fmt.Fprintf(os.Stderr, tr("Too short or not valid: at least %d characters.\n", "Troppo corta o non valida: almeno %d caratteri.\n"), auth.MinPasswordLen)
+			continue
+		}
+		p2, err := promptNoEcho(fd, tr("Repeat password: ", "Ripeti la password: "))
+		if err != nil {
+			return "", err
+		}
+		if p1 != p2 {
+			fmt.Fprintln(os.Stderr, tr("The two passwords do not match, try again.", "Le due password non coincidono, riprova."))
+			continue
+		}
+		return p1, nil
 	}
-	if err := auth.ValidatePassword(p1); err != nil {
-		return "", fmt.Errorf("%w (min %d characters)", err, auth.MinPasswordLen)
-	}
-	p2, err := promptNoEcho(fd, "Repeat password: ")
-	if err != nil {
-		return "", err
-	}
-	if p1 != p2 {
-		return "", errors.New("passwords do not match")
-	}
-	return p1, nil
+	return "", errors.New(tr("too many attempts", "troppi tentativi"))
 }
 
 func isTerminal(fd int) bool {
