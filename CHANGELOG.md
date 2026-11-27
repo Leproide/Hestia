@@ -2,6 +2,10 @@
 
 Author: https://github.com/Leproide — License: GPL-3.0
 
+## 2.0.2
+
+- Updater: fixed a deadlock when updating from 2.0.0 to 2.0.1. The service now depends on the boot recovery unit, and that unit waited for the update lock held by the updater that was starting the service. Boot recovery no longer waits when an updater is running (that updater owns the transaction), and the recovery unit has a start timeout.
+
 ## 2.0.1
 
 Security and robustness fixes after an independent review.

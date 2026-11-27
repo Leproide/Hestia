@@ -766,3 +766,28 @@ func TestRollbackRestartFailure(t *testing.T) {
 		t.Fatalf("status %+v", s)
 	}
 }
+
+// The boot recovery unit is a dependency of hestia.service: while an
+// updater holds the lock (and is itself running "systemctl start hestia")
+// it must return at once instead of waiting, or both deadlock.
+func TestBootRecoverDoesNotWaitForRunningUpdater(t *testing.T) {
+	e := newInstall(t)
+	w := e.worker("2.0.0")
+	w.begin()
+	w.writeJournal(journal{State: "applying", Action: "update", From: "2.0.0", To: "2.1.0", Backup: filepath.Join(e.p.BackupDir(), "x.tar.gz")})
+	defer w.end() // the "running updater" keeps the lock
+	before, _ := os.ReadFile(e.p.Journal())
+	done := make(chan error, 1)
+	go func() { done <- e.worker("2.0.0").Recover(true) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("boot recovery: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("boot recovery waits for the running updater (deadlock with systemctl start)")
+	}
+	if after, _ := os.ReadFile(e.p.Journal()); string(after) != string(before) {
+		t.Fatal("journal touched while another updater owns it")
+	}
+}

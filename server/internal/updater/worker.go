@@ -146,7 +146,12 @@ func newHTTPClient() *http.Client {
 
 // ---- plumbing ----
 
-func (w *Worker) begin() error {
+func (w *Worker) begin() error { return w.lockAndOpen(false) }
+
+// errLocked: another updater process holds the lock.
+var errLocked = errors.New("another updater process is running")
+
+func (w *Worker) lockAndOpen(nonBlocking bool) error {
 	for _, d := range []string{w.P.UpdDir(), w.P.BackupDir(), w.P.WorkDir()} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return err
@@ -157,8 +162,15 @@ func (w *Worker) begin() error {
 	if err != nil {
 		return err
 	}
-	if err := syscall.Flock(int(lf.Fd()), syscall.LOCK_EX); err != nil {
+	how := syscall.LOCK_EX
+	if nonBlocking {
+		how |= syscall.LOCK_NB
+	}
+	if err := syscall.Flock(int(lf.Fd()), how); err != nil {
 		lf.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return errLocked
+		}
 		return err
 	}
 	w.lock = lf
@@ -391,6 +403,21 @@ func (w *Worker) CheckOnly() error {
 func (w *Worker) Recover(boot bool) error {
 	if _, err := os.Lstat(w.P.Journal()); err != nil {
 		return nil
+	}
+	if boot {
+		// The boot unit runs before hestia.service (Requires=). If an
+		// updater holds the lock, it is the one starting the service right
+		// now and it owns the journal: waiting here would deadlock both
+		// (updater waits for "systemctl start", the start waits for us).
+		// At a real boot nobody holds the lock.
+		switch err := w.lockAndOpen(true); {
+		case errors.Is(err, errLocked):
+			return nil
+		case err != nil:
+			return err
+		}
+		defer w.end()
+		return w.recoverLocked(boot)
 	}
 	if err := w.begin(); err != nil {
 		return err

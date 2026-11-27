@@ -9,6 +9,8 @@ After=local-fs.target
 Type=oneshot
 ExecStart={{.Binary}} update-recover
 RemainAfterExit=no
+# Safety net: never hold hestia.service back forever.
+TimeoutStartSec=15min
 
 [Install]
 WantedBy=multi-user.target

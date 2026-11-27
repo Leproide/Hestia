@@ -45,3 +45,7 @@ secrets/
 # Local outputs and logs
 *.log
 /release/
+# Private key backup (signing keys, keystore): NEVER commit
+/keys-backup/
+hestia-keys*.zip
+hestia-keys*.7z
