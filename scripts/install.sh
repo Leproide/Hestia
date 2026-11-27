@@ -1,0 +1,365 @@
+#!/usr/bin/env bash
+# Hestia - installer for a new server (and one-time upgrade of 1.x installs).
+# Copyright (C) 2026 Leproide
+# Author: https://github.com/Leproide
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program. If not, see <https://www.gnu.org/licenses/>.
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Run as root from an extracted release package (hestia-X.Y.Z.zip):
+#
+#   ./install.sh --domain hestia.example.org [--email you@example.org]
+#
+# Options
+#   --domain NAME        public DNS name (A/AAAA record must point here)
+#   --email ADDR         Let's Encrypt contact (optional)
+#   --tls MODE           letsencrypt (default) | custom
+#   --cert FILE --key FILE   certificate and key for --tls custom
+#   --listen ADDR        local API address (default 127.0.0.1:8095)
+#   --pubkey FILE        trusted update key (update.pub) for web updates
+#   --repo-url URL       release repository for update checks (optional)
+#   --restore FILE       restore an exported archive instead of creating
+#                        the first administrator (server migration)
+#   --adopt              upgrade an existing Hestia 1.x installation
+#   --repair             re-run the system configuration of an install
+#   --allow-unsigned     accept a package without a valid signature
+#   --yes                do not ask before installing packages
+#
+# The script is idempotent: an interrupted run can simply be started again.
+# It never overwrites existing data: an existing installation is refused
+# (updates go through the web UI) unless --adopt / --repair is given.
+#
+# Most of the work is done by hestia-server itself (system configure/apply,
+# setup, import, adopt), the same code used by the web updater, so there is
+# a single implementation of paths, units, nginx site and migrations.
+
+set -Eeuo pipefail
+umask 022
+
+# HESTIA_TEST_ROOT redirects every path into a scratch directory; it exists
+# only for the automated installer test.
+ROOT="${HESTIA_TEST_ROOT:-}"
+export HESTIA_TEST_ROOT="$ROOT"
+PKG="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+DOMAIN="" EMAIL="" TLS="letsencrypt" CERT="" KEY="" LISTEN="127.0.0.1:8095"
+PUBKEY="" REPO="" RESTORE="" ADOPT=0 REPAIR=0 ALLOW_UNSIGNED=0 YES=0
+
+c_bold=$'\e[1m' c_red=$'\e[31m' c_green=$'\e[32m' c_yellow=$'\e[33m' c_off=$'\e[0m'
+[[ -t 1 ]] || { c_bold="" c_red="" c_green="" c_yellow="" c_off=""; }
+step() { printf '\n%s==> %s%s\n' "$c_bold" "$*" "$c_off"; }
+info() { printf '    %s\n' "$*"; }
+warn() { printf '%sWARNING:%s %s\n' "$c_yellow" "$c_off" "$*" >&2; }
+die()  { printf '%sERROR:%s %s\n' "$c_red" "$c_off" "$*" >&2; exit 1; }
+trap 'rc=$?; printf "%sERROR:%s step failed (line %s). Fix the cause and run the installer again: completed steps are skipped.\n" "$c_red" "$c_off" "$LINENO" >&2; exit $rc' ERR
+# Temporary files (pairing QR, signature checks) never outlive the script.
+TMPD="$(mktemp -d)"
+chmod 0700 "$TMPD"
+trap 'rm -rf "$TMPD"' EXIT
+
+usage() { sed -n '21,44p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2; }
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --domain) DOMAIN="${2,,}"; shift 2 ;;
+    --email) EMAIL="$2"; shift 2 ;;
+    --tls) TLS="$2"; shift 2 ;;
+    --cert) CERT="$2"; shift 2 ;;
+    --key) KEY="$2"; shift 2 ;;
+    --listen) LISTEN="$2"; shift 2 ;;
+    --pubkey) PUBKEY="$(realpath "$2")"; shift 2 ;;
+    --repo-url) REPO="$2"; shift 2 ;;
+    --restore) RESTORE="$(realpath "$2")"; shift 2 ;;
+    --adopt) ADOPT=1; shift ;;
+    --repair) REPAIR=1; shift ;;
+    --allow-unsigned) ALLOW_UNSIGNED=1; shift ;;
+    --yes|-y) YES=1; shift ;;
+    -h|--help) usage ;;
+    *) die "unknown option $1 (see --help)" ;;
+  esac
+done
+
+R() { printf '%s%s' "$ROOT" "$1"; }
+LIB="$(R /usr/local/lib/hestia/hestia-server)"
+STATE="$(R /etc/hestia/.installed)"
+DATA="$(R /var/lib/hestia/data.json)"
+
+ask() { # ask "question" default -> REPLY
+  local q="$1" def="${2:-}"
+  if (( YES )) || [[ ! -t 0 ]]; then REPLY="$def"; return; fi
+  read -r -p "$q${def:+ [$def]}: " REPLY || true
+  REPLY="${REPLY:-$def}"
+}
+confirm() { # confirm "question" default(y/n)
+  local def="${2:-n}"
+  if (( YES )) || [[ ! -t 0 ]]; then [[ "$def" == y ]]; return; fi
+  local a; read -r -p "$1 [$( [[ $def == y ]] && echo Y/n || echo y/N )]: " a || true
+  a="${a:-$def}"; [[ "${a,,}" == y* || "${a,,}" == s* ]]
+}
+as_hestia() { # run hestia-server as the service user (keeps the terminal)
+  if [[ -n "$ROOT" ]]; then "$LIB" "$@"; else runuser -u hestia -- "$LIB" "$@"; fi
+}
+
+# ---------------------------------------------------------------- checks --
+step "Checking the system"
+[[ $EUID -eq 0 ]] || die "run as root (sudo ./install.sh ...)"
+command -v systemctl >/dev/null || die "systemd is required"
+[[ -n "$ROOT" || -d /run/systemd/system ]] || die "systemd is not running on this machine"
+[[ -r /etc/os-release ]] || die "/etc/os-release missing: unsupported system"
+# shellcheck disable=SC1091
+. /etc/os-release
+PM=""
+case " ${ID:-} ${ID_LIKE:-} " in
+  *" debian "*|*" ubuntu "*|*" raspbian "*) PM=apt ;;
+  *" fedora "*|*" rhel "*|*" centos "*|*" rocky "*|*" almalinux "*) PM=dnf ;;
+  *) die "unsupported distribution ${PRETTY_NAME:-$ID} (Debian/Ubuntu/Raspberry Pi OS or Fedora/RHEL family)" ;;
+esac
+info "${PRETTY_NAME:-$ID} ($PM)"
+case "$(uname -m)" in
+  x86_64|amd64) ARCH=amd64 ;;
+  aarch64|arm64) ARCH=arm64 ;;
+  armv7l|armv8l) ARCH=armv7 ;;
+  *) die "unsupported CPU $(uname -m) (amd64, arm64, armv7)" ;;
+esac
+BIN="$PKG/bin/hestia-server-linux-$ARCH"
+[[ -f "$BIN" ]] || die "$BIN not found: run this script from an extracted release package (scripts/build-package.sh builds one)"
+
+# Package authenticity, checked with system tools only (openssl, sha256sum)
+# BEFORE any packaged binary runs. Note: this script is itself part of the
+# package; verify the ZIP first as described in the README.
+verify_package() {
+  local man="$PKG/manifest.json" sig="$PKG/manifest.sig" ok=0
+  [[ -f "$man" ]] || die "manifest.json missing: not a Hestia package"
+  if [[ -n "$PUBKEY" && ( -f "$sig" || $ALLOW_UNSIGNED -eq 0 ) ]]; then
+    [[ -f "$sig" ]] || die "the package is not signed (use --allow-unsigned only for a package you built yourself)"
+    command -v openssl >/dev/null || die "openssl is required to check the signature"
+    sed -nE 's/.*"sig":"([A-Za-z0-9+\/=]+)".*/\1/p' "$sig" | base64 -d > "$TMPD/sig" 2>/dev/null || die "manifest.sig unreadable"
+    [[ $(stat -c %s "$TMPD/sig") -eq 64 ]] || die "manifest.sig unreadable"
+    local hdr b64 n=0
+    while read -r hdr b64; do
+      [[ "$hdr" == hestia-update-pub-v1 ]] || continue
+      n=$((n + 1))
+      # Ed25519 SubjectPublicKeyInfo = fixed 12-byte prefix + 32-byte key.
+      { printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00'; printf '%s' "$b64" | base64 -d; } > "$TMPD/pub.der" 2>/dev/null || continue
+      openssl pkey -pubin -inform DER -in "$TMPD/pub.der" -out "$TMPD/pub.pem" 2>/dev/null || continue
+      if openssl pkeyutl -verify -pubin -inkey "$TMPD/pub.pem" -rawin -in "$man" -sigfile "$TMPD/sig" >/dev/null 2>&1; then
+        ok=1; break
+      fi
+    done < <(grep -v '^[[:space:]]*#' "$PUBKEY")
+    (( n > 0 )) || die "$PUBKEY contains no Hestia public key"
+    (( ok )) || die "SIGNATURE NOT VALID for the given key: do not install this package"
+    info "signature: valid ($(basename "$PUBKEY"))"
+  elif (( ALLOW_UNSIGNED )); then
+    warn "installing WITHOUT checking a signature (--allow-unsigned): only for packages you built yourself"
+    if (( ! YES )) && [[ -t 0 ]]; then
+      read -r -p "Type 'unsigned' to continue: " a || true
+      [[ "$a" == unsigned ]] || die "aborted"
+    fi
+  else
+    die "pass --pubkey update.pub to check the package signature (or --allow-unsigned for a package you built yourself)"
+  fi
+  # Every file listed in the (authenticated) manifest must match.
+  awk -F'"' '/"path":/{p=$4} /"sha256":/{print $4"  "p}' "$man" > "$TMPD/sums"
+  [[ -s "$TMPD/sums" ]] || die "manifest lists no files"
+  ( cd "$PKG" && sha256sum --quiet --strict -c "$TMPD/sums" ) || die "checksum mismatch: the package is damaged or modified"
+  grep -q "bin/hestia-server-linux-$ARCH\$" "$TMPD/sums" || die "the binary for $ARCH is not listed in the manifest"
+  info "checksums: OK"
+}
+verify_package
+chmod 0755 "$BIN"
+"$BIN" version >/dev/null || die "the $ARCH binary does not run on this machine"
+VERSION="$("$BIN" version | awk '{print $2}')"
+mver="$(sed -nE 's/^  "version": "([0-9.]+)",$/\1/p' "$PKG/manifest.json")"
+[[ "$VERSION" == "$mver" ]] || die "binary version $VERSION does not match the manifest ($mver)"
+info "Hestia $VERSION, $ARCH"
+
+# ------------------------------------------------- existing installation --
+legacy=0
+if [[ -f "$STATE" ]]; then
+  if (( REPAIR )); then
+    step "Repairing the existing installation"
+    "$LIB" system apply --start
+    "$LIB" version
+    exit 0
+  fi
+  die "Hestia $(cat "$STATE") is already installed. Updates are done from the web UI (Admin > System); use --repair to re-apply the system configuration."
+fi
+if [[ -f "$DATA" || -f "$(R /usr/local/bin/hestia-server)" ]] && [[ ! -f "$(R /etc/hestia/system.json)" ]]; then
+  legacy=1
+fi
+if (( legacy )) && (( ! ADOPT )); then
+  die "an existing Hestia installation was found ($(R /var/lib/hestia)). To upgrade it run: ./install.sh --adopt --domain <its domain> [--pubkey update.pub]"
+fi
+if (( ADOPT )); then
+  (( legacy )) || die "--adopt: no Hestia 1.x installation found"
+  [[ -n "$DOMAIN" ]] || die "--adopt needs --domain (the name the existing site answers on)"
+  step "Upgrading the existing installation to $VERSION (backup, rollback on failure)"
+  adopt_args=(adopt --domain "$DOMAIN")
+  [[ -n "$PUBKEY" ]] && adopt_args+=(--pubkey "$PUBKEY")
+  [[ -n "$REPO" ]] && adopt_args+=(--repo-url "$REPO")
+  "$BIN" "${adopt_args[@]}"
+  echo "$VERSION" > "$STATE"
+  step "Done"
+  info "Web UI: https://$DOMAIN"
+  info "Apps must be paired again: Settings > Sessions and devices > Pair a device."
+  exit 0
+fi
+
+# ---------------------------------------------------------- parameters --
+if [[ -z "$DOMAIN" ]]; then ask "Public DNS name of this server (e.g. hestia.example.org)"; DOMAIN="${REPLY,,}"; fi
+[[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || die "invalid domain '$DOMAIN'"
+[[ "$LISTEN" =~ ^127\.0\.0\.1:([0-9]{4,5})$ ]] && (( BASH_REMATCH[1] >= 1024 && BASH_REMATCH[1] <= 65535 )) \
+  || die "--listen must be 127.0.0.1:PORT with PORT 1024-65535"
+case "$TLS" in
+  letsencrypt) ;;
+  custom) [[ -f "$CERT" && -f "$KEY" ]] || die "--tls custom needs readable --cert and --key files"
+          CERT="$(realpath "$CERT")" KEY="$(realpath "$KEY")"
+          command -v openssl >/dev/null || die "openssl is required to check the certificate"
+          [[ "$(openssl x509 -in "$CERT" -noout -pubkey 2>/dev/null)" == "$(openssl pkey -in "$KEY" -pubout 2>/dev/null)" ]] \
+            || die "--cert and --key do not belong together"
+          openssl x509 -in "$CERT" -noout -checkend 0 >/dev/null || die "the certificate has expired"
+          openssl x509 -in "$CERT" -noout -checkhost "$DOMAIN" 2>/dev/null | grep -q "does match" \
+            || die "the certificate is not valid for $DOMAIN" ;;
+  *) die "--tls must be letsencrypt or custom" ;;
+esac
+if [[ -n "$RESTORE" ]]; then [[ -f "$RESTORE" ]] || die "archive $RESTORE not found"; fi
+
+# --------------------------------------------------------- dependencies --
+step "Dependencies"
+need=()
+command -v nginx >/dev/null || need+=(nginx)
+[[ "$TLS" == letsencrypt ]] && ! command -v certbot >/dev/null && need+=(certbot)
+command -v curl >/dev/null || need+=(curl)
+[[ -e /etc/ssl/certs/ca-certificates.crt || -e /etc/pki/tls/certs/ca-bundle.crt ]] || need+=(ca-certificates)
+command -v runuser >/dev/null || need+=(util-linux)
+if (( ${#need[@]} )); then
+  info "missing: ${need[*]}"
+  confirm "Install them with $PM now?" y || die "install ${need[*]} and run the installer again"
+  if [[ $PM == apt ]]; then
+    DEBIAN_FRONTEND=noninteractive apt-get update -q
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -q "${need[@]}"
+  else
+    dnf install -y -q "${need[@]}"
+  fi
+else
+  info "nginx, certbot, curl: present (existing configuration is left untouched)"
+fi
+# nginx must run (an existing nginx with other sites is fine: Hestia only
+# adds its own site file and rate-limit snippet).
+if ! systemctl is-active --quiet nginx; then
+  systemctl enable --now nginx
+fi
+port="${LISTEN##*:}"
+if [[ -z "$ROOT" ]] && ss -ltnH "sport = :$port" 2>/dev/null | grep -q . && ! systemctl is-active --quiet hestia.service; then
+  die "port $port is already in use: choose another one with --listen 127.0.0.1:PORT"
+fi
+
+# --------------------------------------------------------------- install --
+step "Installing Hestia $VERSION"
+install -d -m 0755 "$(R /usr/local/lib/hestia)"
+install -m 0755 "$BIN" "$LIB.new" && mv -f "$LIB.new" "$LIB"
+install -d -m 0750 "$(R /etc/hestia)"
+if [[ -n "$PUBKEY" ]]; then
+  if [[ -f "$(R /etc/hestia/update.pub)" ]] && ! cmp -s "$PUBKEY" "$(R /etc/hestia/update.pub)"; then
+    warn "keeping the existing /etc/hestia/update.pub (different from --pubkey)"
+  else
+    install -m 0644 "$PUBKEY" "$(R /etc/hestia/update.pub)"
+  fi
+fi
+cfg=(system configure --domain "$DOMAIN" --tls "$TLS" --listen "$LISTEN")
+[[ "$TLS" == custom ]] && cfg+=(--cert "$CERT" --key "$KEY")
+"$LIB" "${cfg[@]}"
+# Service account, directories, units, nginx site (plain HTTP until the
+# certificate exists). Same code the web updater runs after every update.
+"$LIB" system apply
+
+# -------------------------------------------------------------- TLS cert --
+if [[ "$TLS" == letsencrypt ]]; then
+  if [[ -f "$(R "/etc/letsencrypt/live/$DOMAIN/fullchain.pem")" ]]; then
+    info "certificate for $DOMAIN already present"
+  else
+    step "Let's Encrypt certificate for $DOMAIN"
+    info "uses the webroot challenge: the existing certbot setup and other certificates are not touched"
+    le=(certonly --webroot -w "$(R /var/www/acme-hestia)" -d "$DOMAIN" --cert-name "$DOMAIN"
+        --non-interactive --agree-tos --deploy-hook "systemctl reload nginx")
+    if [[ -n "$EMAIL" ]]; then le+=(-m "$EMAIL"); else le+=(--register-unsafely-without-email); fi
+    certbot "${le[@]}" || die "certbot failed: check that $DOMAIN resolves to this server and port 80 is reachable"
+  fi
+  "$LIB" system apply   # switch the site to HTTPS
+fi
+
+# ------------------------------------------------------------------ data --
+info_json="$("$LIB" info --data "$DATA")"
+users="$(sed -nE 's/.*"users":([0-9]+).*/\1/p' <<<"$info_json")"
+if [[ -n "$users" && "$users" -gt 0 ]]; then
+  step "Data already present ($users users): kept"
+elif [[ -n "$RESTORE" ]]; then
+  step "Restoring $RESTORE"
+  info "enter the password chosen when the archive was exported"
+  "$LIB" import --archive "$RESTORE" --force
+  as_hestia settings --data "$DATA" --public-url "https://$DOMAIN"
+else
+  step "First administrator"
+  as_hestia setup --data "$DATA" --public-url "https://$DOMAIN"
+fi
+if [[ -n "$REPO" ]]; then as_hestia settings --data "$DATA" --repo-url "$REPO"; fi
+
+pairfile=""
+admin="$("$LIB" info --data "$DATA" | sed -nE 's/.*"admins":\["([^"]+)".*/\1/p')"
+if [[ -n "$admin" ]] && confirm "Show a QR code to pair the Android app of '$admin' now?" n; then
+  pairfile="$TMPD/pairing.txt"
+  install -m 0600 /dev/null "$pairfile"
+  as_hestia pairing-code --data "$DATA" --user "$admin" > "$pairfile"
+fi
+
+# ----------------------------------------------------------------- start --
+step "Starting the service"
+"$LIB" system apply --start
+ok=0
+for _ in $(seq 1 30); do
+  if curl -fsS "http://$LISTEN/api/health" 2>/dev/null | grep -q "\"version\":\"$VERSION\""; then ok=1; break; fi
+  sleep 1
+done
+(( ok )) || die "the service did not start with version $VERSION: journalctl -u hestia -n 50"
+info "local health check: OK ($VERSION)"
+if [[ -z "$ROOT" ]]; then
+  # Through nginx on this machine, with the right SNI: proves the TLS
+  # virtual host answers for $DOMAIN and proxies to Hestia.
+  https_ok=0
+  for ca in "" "$CERT"; do
+    args=(-fsS --max-time 10 --resolve "$DOMAIN:443:127.0.0.1")
+    [[ -n "$ca" ]] && args+=(--cacert "$ca")
+    if curl "${args[@]}" "https://$DOMAIN/api/health" 2>/dev/null | grep -q '"status":"ok"'; then https_ok=1; break; fi
+  done
+  (( https_ok )) || die "https://$DOMAIN (via 127.0.0.1, SNI $DOMAIN) does not reach Hestia: check nginx -t and the certificate"
+  info "HTTPS virtual host: OK"
+  if ! curl -fsS --max-time 10 "https://$DOMAIN/api/health" >/dev/null 2>&1; then
+    warn "https://$DOMAIN is not reachable from this machine via DNS yet (DNS, firewall or NAT?)"
+  fi
+fi
+echo "$VERSION" > "$STATE"
+
+step "Hestia $VERSION is installed"
+info "Web UI:   https://$DOMAIN"
+info "Service:  systemctl status hestia      Logs: journalctl -u hestia"
+if [[ -f "$(R /etc/hestia/update.pub)" ]]; then
+  info "Updates:  web UI > Admin > System (packages signed with key $("$LIB" version >/dev/null; cat "$(R /etc/hestia/update.pub)" | sed -nE 's/^# Hestia update signing key //p'))"
+else
+  warn "no update key installed: web updates stay disabled until you copy update.pub to /etc/hestia/update.pub"
+fi
+info "Backups:  web UI > Admin > System > Export (encrypted archive)"
+if [[ -n "$pairfile" ]]; then
+  cat "$pairfile"
+fi

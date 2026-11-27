@@ -1,0 +1,47 @@
+# Hestia - Author: https://github.com/Leproide - SPDX-License-Identifier: GPL-3.0-or-later
+# Go
+/server/hestia-server
+/dist/
+*.test
+# Android / Gradle
+.gradle/
+build/
+/android/local.properties
+/android/.kotlin/
+*.apk
+*.aab
+*.jks
+*.keystore
+*.iml
+.idea/
+captures/
+# Runtime data and secrets
+.env
+*.env
+!.env.example
+data.json
+data.json.lock
+
+# Build outputs
+/server/dist/
+/android/app/build/
+
+# Server source archives for deploy
+*.zip
+
+# Keys, secrets and instance data (never committed)
+update.key
+*.key
+master.key
+*.pem
+*.p12
+*.pfx
+*.hbk
+hestia-backup-*
+pre-import-*.tar.gz
+/var/
+spool/
+secrets/
+# Local outputs and logs
+*.log
+/release/

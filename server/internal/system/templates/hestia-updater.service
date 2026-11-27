@@ -1,0 +1,15 @@
+# Managed by Hestia: root helper for updates and restores. It accepts only
+# fixed requests, installs only packages signed with /etc/hestia/update.pub,
+# backs up first and rolls back on failure.
+[Unit]
+Description=Hestia update and restore helper
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart={{.Binary}} update-worker
+TimeoutStartSec=45min
+UMask=0022
+PrivateTmp=yes
+ProtectHome=yes

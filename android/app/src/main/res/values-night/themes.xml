@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hestia - Author: https://github.com/Leproide - SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <style name="Theme.Hestia" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/window_bg</item>
+    </style>
+</resources>

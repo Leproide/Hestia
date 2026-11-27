@@ -1,0 +1,11 @@
+# Managed by Hestia.
+[Unit]
+Description=Daily Hestia release check
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=4h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

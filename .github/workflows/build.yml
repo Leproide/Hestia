@@ -1,0 +1,142 @@
+# Hestia - CI: tests on every push/PR; signed release only for version tags.
+# Author: https://github.com/Leproide
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Release configuration (Settings > Secrets and variables > Actions), used
+# ONLY by the "release" job on tags vX.Y.Z; a tag fails if any is missing:
+#   secret   HESTIA_UPDATE_KEY        content of update.key (hestia-sign keygen)
+#   variable HESTIA_UPDATE_PUB        content of update.pub (public: verifies the package)
+#   secret   HESTIA_KEYSTORE_BASE64   base64 of the Android release keystore (.jks)
+#   secret   HESTIA_KEYSTORE_PASSWORD, HESTIA_KEY_ALIAS, HESTIA_KEY_PASSWORD
+# Pushing source code never creates a release.
+
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # No secrets, read-only token: safe for pull requests from forks.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: server/go.mod
+          cache: false
+
+      - name: Server vet, tests, unsigned package
+        run: scripts/build-package.sh
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Android debug build
+        working-directory: android
+        run: ./gradlew --no-daemon assembleDebug
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # only this job may publish
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: server/go.mod
+          cache: false
+
+      - name: Check tag and release configuration
+        env:
+          UPDATE_KEY: ${{ secrets.HESTIA_UPDATE_KEY }}
+          UPDATE_PUB: ${{ vars.HESTIA_UPDATE_PUB }}
+          KS_B64: ${{ secrets.HESTIA_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.HESTIA_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.HESTIA_KEY_ALIAS }}
+          KS_KEYPASS: ${{ secrets.HESTIA_KEY_PASSWORD }}
+        run: |
+          ver=$(sed -nE 's/^var Version = "([0-9.]+)"$/\1/p' server/internal/version/version.go)
+          [ "${GITHUB_REF_NAME#v}" = "$ver" ] || { echo "tag $GITHUB_REF_NAME does not match version $ver"; exit 1; }
+          for v in UPDATE_KEY UPDATE_PUB KS_B64 KS_PASS KS_ALIAS KS_KEYPASS; do
+            [ -n "${!v}" ] || { echo "missing release setting: $v"; exit 1; }
+          done
+          echo "VERSION=$ver" >> "$GITHUB_ENV"
+
+      - name: Signed server package
+        env:
+          UPDATE_KEY: ${{ secrets.HESTIA_UPDATE_KEY }}
+          UPDATE_PUB: ${{ vars.HESTIA_UPDATE_PUB }}
+        run: |
+          set -euo pipefail
+          keydir=$(mktemp -d); chmod 700 "$keydir"
+          trap 'rm -rf "$keydir"' EXIT
+          ( umask 077; printf '%s\n' "$UPDATE_KEY" > "$keydir/update.key" )
+          printf '%s\n' "$UPDATE_PUB" > "$keydir/update.pub"
+          scripts/build-package.sh --skip-tests --key "$keydir/update.key"
+          # Verify with the public key alone, as a server would.
+          dist/tools/hestia-sign-linux-amd64 verify -pub "$keydir/update.pub" "dist/hestia-$VERSION.zip"
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Signed APK
+        working-directory: android
+        env:
+          KS_B64: ${{ secrets.HESTIA_KEYSTORE_BASE64 }}
+          HESTIA_KEYSTORE_PASSWORD: ${{ secrets.HESTIA_KEYSTORE_PASSWORD }}
+          HESTIA_KEY_ALIAS: ${{ secrets.HESTIA_KEY_ALIAS }}
+          HESTIA_KEY_PASSWORD: ${{ secrets.HESTIA_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          ksdir=$(mktemp -d); chmod 700 "$ksdir"
+          trap 'rm -rf "$ksdir"' EXIT
+          ( umask 077; printf '%s' "$KS_B64" | base64 -d > "$ksdir/release.jks" )
+          HESTIA_KEYSTORE_PATH="$ksdir/release.jks" ./gradlew --no-daemon assembleRelease
+          apk=$(ls app/build/outputs/apk/release/*.apk | head -n1)
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n1)apksigner
+          "$apksigner" verify --print-certs "$apk"
+          cp "$apk" "$RUNNER_TEMP/hestia-android-$VERSION.apk"
+
+      - name: Stage release files (explicit list)
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/release"; mkdir -p "$out"
+          cp "dist/hestia-$VERSION.zip" "$out/"
+          cp dist/tools/hestia-sign-linux-amd64 dist/tools/hestia-sign-windows-amd64.exe "$out/"
+          cp "$RUNNER_TEMP/hestia-android-$VERSION.apk" "$out/"
+          (cd "$out" && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+          echo "OUT=$out" >> "$GITHUB_ENV"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Hestia $GITHUB_REF_NAME" --generate-notes \
+            "$OUT/hestia-$VERSION.zip" "$OUT/hestia-sign-linux-amd64" "$OUT/hestia-sign-windows-amd64.exe" \
+            "$OUT/hestia-android-$VERSION.apk" "$OUT/SHA256SUMS"

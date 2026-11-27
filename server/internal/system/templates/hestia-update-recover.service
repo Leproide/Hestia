@@ -1,0 +1,14 @@
+# Managed by Hestia: after a crash or power loss during an update or a
+# restore, puts the previous version and data back before the service starts.
+[Unit]
+Description=Hestia interrupted-update recovery
+Before=hestia.service
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart={{.Binary}} update-recover
+RemainAfterExit=no
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,45 @@
+# Changelog
+
+Author: https://github.com/Leproide — License: GPL-3.0
+
+## 2.0.1
+
+Security and robustness fixes after an independent review.
+
+- Installer: verifies the package signature (openssl, Ed25519) and every SHA-256 before running any packaged binary; unsigned packages need `--allow-unsigned`; checks binary version, port range, custom certificate (pair, expiry, host name); final health and HTTPS/SNI check through nginx; private temporary directory.
+- System integration: service account must be a system user in group `hestia`; shared directories are never chmodded; an nginx site not created by Hestia is never overwritten (except on `--adopt`); no `http2` on `listen` (compatible with other sites on the same port).
+- Updater: correct paths on a production root; stop before backup; failed backup or journal restarts the service; failed recovery blocks new work and keeps the service stopped; uploads pinned by SHA-256; rollback failures reported; web imports owned by the service user; staged imports fully validated.
+- Data: `Validate()` invariants (at least one active admin, references, IDs); data lock held across import and restore; root-only pre-import backup restored automatically on failure.
+- API: password change and login re-check the password hash inside the transaction; resetting another user's 2FA needs re-authentication; long requests extend deadlines through the middleware; serialized update/import producers.
+- Archive: final chunk at block boundary handled; trailing data refused.
+- Web UI: state reset on sign-in/out, stale responses ignored.
+- Android: no default server address; sign-out distinguishes remote unpairing from local-only sign-out. versionCode 3.
+- Release: executable bits from the manifest regardless of packing OS; `hestia-sign keygen` refuses to overwrite and writes the private key 0600; CI split into a secret-free test job and a tag-only signed release job.
+
+## 2.0.0
+
+Data schema 2 (automatic migration from 1). Everything below is applied in one go by the installer (`--adopt` for 1.x installations) or, from 2.0.0 on, by the web updater.
+
+### Added
+- Two-factor authentication (TOTP) for the web UI: QR code / manual key, recovery codes, required for everyone or per user, admin reset.
+- Session and device management: list/revoke browser sessions, pair/rename/revoke apps.
+- App pairing with a one-time code (QR or manual); per-device API credentials. The app no longer signs in with a password.
+- Web updater (System page): repository check (GitHub, Gitea, Forgejo), download or upload, Ed25519 signature, backup, data migrations, unit/nginx convergence, health check, automatic rollback, recovery after crashes, progress and log. Root helper `hestia-updater` (path unit), daily check timer, boot-time recovery unit.
+- Encrypted, versioned export/import of the whole instance (web UI and CLI).
+- Installer `install.sh` (new servers, restore from an archive, `--adopt` for 1.x, `--repair`), package builder `scripts/build-package.sh`, signing tool `hestia-sign`.
+- Server commands: `setup`, `pairing-code`, `settings`, `info`, `export`, `import`, `migrate-data`, `system configure|apply|render-nginx`, `adopt`, `package-verify`, `update-worker`, `update-apply`, `update-recover`.
+
+### Changed
+- Binary moved to `/usr/local/lib/hestia/hestia-server` (`/usr/local/bin/hestia-server` is a link); the unit runs `hestia-server serve`.
+- The nginx site and the rate-limit snippet are generated and managed by Hestia (adds `hestia_pair` zone, large-body location for packages and archives).
+- New env setting `HESTIA_REQUIRE_HTTPS` (default `true`); `MemoryMax` raised to 384M for archive handling.
+- `reset-password` (CLI) also clears the second factor.
+
+### Upgrade notes from 1.x
+- Old app sessions are dropped by the migration: apps must be paired again (web UI → Settings → Sessions and devices).
+- Web sessions are dropped too: sign in again.
+- Install the update signing key (`/etc/hestia/update.pub`) to enable web updates.
+
+## 1.x (installed on Muninn, never released)
+- 1.0: lists, items, sharing, users and permissions, Android app.
+- Later 1.x builds (not deployed): avatars and colours, live updates (long-poll), item and list reordering, favourites, web UI with cookie sessions.

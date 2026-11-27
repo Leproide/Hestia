@@ -1,0 +1,10 @@
+# Managed by Hestia: starts the root helper when the web UI files a request.
+[Unit]
+Description=Hestia update/restore requests
+
+[Path]
+PathExists={{.SpoolDir}}/request.json
+Unit=hestia-updater.service
+
+[Install]
+WantedBy=multi-user.target

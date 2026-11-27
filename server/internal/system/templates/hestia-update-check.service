@@ -1,0 +1,13 @@
+# Managed by Hestia: daily check for a newer release (only when a
+# repository URL is set in the web UI).
+[Unit]
+Description=Hestia release check
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart={{.Binary}} update-worker --check-only
+TimeoutStartSec=10min
+PrivateTmp=yes
+ProtectHome=yes
