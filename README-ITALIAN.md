@@ -6,11 +6,11 @@ Hestia è un piccolo server Go con interfaccia web integrata, più un'app Androi
 
 🇬🇧 English documentation: [README.md](README.md) · Storico delle versioni: [CHANGELOG.md](CHANGELOG.md)
 
-| Web, tema chiaro | Web, tema scuro | App Android (**Mockup**) |
+| Web: liste | Web: una lista condivisa | App Android (**Mockup**) |
 |---|---|---|
-| ![Interfaccia web, tema chiaro: home con liste preferite e condivise, avanzamento e membri](docs/images/it/web-lists.png) | ![Interfaccia web, tema scuro: la lista condivisa "Spesa della settimana" con una nota, elementi da fare e completati](docs/images/it/web-list-dark.png) | ![Mockup dell'app Android in tema scuro con la lista "Spesa della settimana"](docs/images/it/android-list-mockup.png) |
+| ![Interfaccia web: home con liste preferite e condivise, avanzamento e membri](docs/images/it/web-lists.png) | ![Interfaccia web: la lista condivisa "Spesa della settimana" con una nota, elementi da fare e completati](docs/images/it/web-list.png) | ![Mockup dell'app Android in tema scuro con la lista "Spesa della settimana"](docs/images/it/android-list-mockup.png) |
 
-*Le immagini web sono catture reali con dati di prova. Le immagini Android sono **mockup** fedeli all'interfaccia dell'app. QR code e codici nelle schermate sono oscurati.*
+*Le schermate usano il tema scuro (è disponibile anche il tema chiaro) e dati di prova. Le immagini Android sono **mockup** fedeli all'interfaccia dell'app. QR code e codici sono oscurati.*
 
 ## In breve
 
@@ -66,11 +66,10 @@ openssl pkeyutl -verify -pubin -inkey hv/pub.pem -rawin -in hv/manifest.json -si
 
 | | |
 |---|---|
-| **Utenti** (admin): account, ruoli, permessi<br>![Pagina Utenti: quattro account con ruoli e permessi](docs/images/it/web-users.png) | **Nuovo utente** (tema scuro)<br>![Modulo nuovo utente: colore avatar, nome, nome utente, password generata, ruolo e permessi](docs/images/it/web-user-new-dark.png) |
+| **Utenti** (admin): account, ruoli, permessi<br>![Pagina Utenti: quattro account con ruoli e permessi](docs/images/it/web-users.png) | **Nuovo utente**<br>![Modulo nuovo utente: colore avatar, nome, nome utente, password generata, ruolo e permessi](docs/images/it/web-user-new-dark.png) |
 | **Associazione dell'app**: QR code monouso, valido 10 minuti<br>![Finestra di associazione con QR code oscurato, indirizzo del server e codice monouso](docs/images/it/web-pairing-dark.png) | **Attivazione della verifica in due passaggi**<br>![Attivazione 2FA: QR code oscurato, chiave manuale e campo di verifica](docs/images/it/web-mfa-setup.png) |
 | **Sistema**: repository degli aggiornamenti, aggiornamenti firmati, backup<br>![Pagina Sistema: indirizzo pubblico, repository dei rilasci, versione installata, chiave fidata, pulsanti di aggiornamento](docs/images/it/web-system.png) | **Impostazioni**: account, foto, tema, lingua, sicurezza<br>![Pagina Impostazioni in tema scuro](docs/images/it/web-settings-dark.png) |
-| **Accesso**<br>![Pagina di accesso](docs/images/it/web-login.png) | **Lista in tema chiaro**<br>![La lista condivisa in tema chiaro](docs/images/it/web-list.png) |
-| **Browser del telefono** (scuro)<br><img src="docs/images/it/web-mobile-dark.png" alt="Interfaccia web su telefono in tema scuro" width="260"> | **Android: primo avvio** (**Mockup**)<br><img src="docs/images/it/android-pair-mockup.png" alt="Mockup della schermata di associazione Android: scansiona QR code o inserisci server e codice" width="260"> |
+| **Accesso**<br>![Pagina di accesso](docs/images/it/web-login.png) | **Browser del telefono** e **Android: primo avvio** (**Mockup**)<br><img src="docs/images/it/web-mobile-dark.png" alt="Interfaccia web su telefono" width="200"> <img src="docs/images/it/android-pair-mockup.png" alt="Mockup della schermata di associazione Android: scansiona QR code o inserisci server e codice" width="200"> |
 
 ## App Android
 
@@ -96,7 +95,7 @@ Compilazione su Windows: `.\scripts\build-android.ps1 -DebugBuild`. Toolchain: A
 
 ## Pubblicare i rilasci (manutentore)
 
-GitHub Actions compila e testa ogni push e pull request (senza secret; il pacchetto non firmato e l'APK di debug restano come artifact del workflow per 14 giorni). Un tag di versione produce il rilascio **firmato**: pacchetto server per amd64/arm64/armv7, `get-hestia.sh` con chiave e versione incorporate, APK firmato, strumenti `hestia-sign`, `SHA256SUMS`; l'impronta della chiave viene aggiunta alle note del rilascio.
+GitHub Actions parte solo quando fai push di un tag di versione (i normali push non avviano nulla): esegue i test, poi produce il rilascio **firmato**: pacchetto server per amd64/arm64/armv7, `get-hestia.sh` con chiave e versione incorporate, APK firmato, strumenti `hestia-sign`, `SHA256SUMS`; l'impronta della chiave viene aggiunta alle note del rilascio.
 
 Configurazione una tantum:
 1. Chiave di firma, su una macchina fidata (esempio Linux; Windows: `hestia-sign-windows-amd64.exe keygen -dir C:\hestia-keys`, poi limita i permessi della cartella):

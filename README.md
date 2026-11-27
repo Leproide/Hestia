@@ -6,11 +6,11 @@ Hestia is one small Go server with a built-in web UI, plus an Android app. Named
 
 🇮🇹 Documentazione in italiano: [README-ITALIAN.md](README-ITALIAN.md) · Release history: [CHANGELOG.md](CHANGELOG.md)
 
-| Web, light theme | Web, dark theme | Android app (**Mockup**) |
+| Web: lists | Web: a shared list | Android app (**Mockup**) |
 |---|---|---|
-| ![Web UI, light theme: home with favourite and shared lists, progress and members](docs/images/web-lists.png) | ![Web UI, dark theme: the shared list "Weekly groceries" with a note, open and completed items](docs/images/web-list-dark.png) | ![Mockup of the Android app in dark theme showing the "Weekly groceries" list](docs/images/android-list-mockup.png) |
+| ![Web UI: home with favourite and shared lists, progress and members](docs/images/web-lists.png) | ![Web UI: the shared list "Weekly groceries" with a note, open and completed items](docs/images/web-list.png) | ![Mockup of the Android app in dark theme showing the "Weekly groceries" list](docs/images/android-list-mockup.png) |
 
-*Web images are real captures with demo data. Android images are **mockups** faithful to the app UI. QR codes and codes in the screenshots are blanked out.*
+*Screenshots use the dark theme (a light theme is also available) and demo data. Android images are **mockups** faithful to the app UI. QR codes and codes are blanked out.*
 
 ## Highlights
 
@@ -66,11 +66,10 @@ openssl pkeyutl -verify -pubin -inkey hv/pub.pem -rawin -in hv/manifest.json -si
 
 | | |
 |---|---|
-| **Users** (admin): accounts, roles, permissions<br>![Users page: four accounts with roles and permissions](docs/images/web-users.png) | **New user** (dark theme)<br>![New user form: avatar colour, name, username, generated password, role and permissions](docs/images/web-user-new-dark.png) |
+| **Users** (admin): accounts, roles, permissions<br>![Users page: four accounts with roles and permissions](docs/images/web-users.png) | **New user**<br>![New user form: avatar colour, name, username, generated password, role and permissions](docs/images/web-user-new-dark.png) |
 | **Pairing the app**: one-time QR code, valid 10 minutes<br>![Pairing dialog with a blanked QR code, server address and one-time code](docs/images/web-pairing-dark.png) | **Two-factor authentication setup**<br>![2FA setup: blanked QR code, manual key and verification field](docs/images/web-mfa-setup.png) |
 | **System**: update repository, signed updates, backup<br>![System page: public address, release repository, installed version, trusted key, update buttons](docs/images/web-system.png) | **Settings**: account, photo, theme, language, security<br>![Settings page in dark theme](docs/images/web-settings-dark.png) |
-| **Sign-in**<br>![Sign-in page](docs/images/web-login.png) | **Light theme list**<br>![The shared list in light theme](docs/images/web-list.png) |
-| **Phone browser** (dark)<br><img src="docs/images/web-mobile-dark.png" alt="Web UI on a phone in dark theme" width="260"> | **Android: first start** (**Mockup**)<br><img src="docs/images/android-pair-mockup.png" alt="Mockup of the Android pairing screen: scan QR code or enter server and code" width="260"> |
+| **Sign-in**<br>![Sign-in page](docs/images/web-login.png) | **Phone browser** and **Android: first start** (**Mockup**)<br><img src="docs/images/web-mobile-dark.png" alt="Web UI on a phone" width="200"> <img src="docs/images/android-pair-mockup.png" alt="Mockup of the Android pairing screen: scan QR code or enter server and code" width="200"> |
 
 ## Android app
 
@@ -96,7 +95,7 @@ Build on Windows: `.\scripts\build-android.ps1 -DebugBuild`. Toolchain: AGP 9.5.
 
 ## Publishing releases (maintainer)
 
-GitHub Actions builds and tests every push and pull request (without secrets; the unsigned package and debug APK are kept as workflow artifacts for 14 days). A version tag builds the **signed** release: server package for amd64/arm64/armv7, `get-hestia.sh` with the key and version embedded, signed APK, `hestia-sign` tools, `SHA256SUMS`; the key fingerprint is added to the release notes.
+GitHub Actions runs only when a version tag is pushed (pushing commits starts nothing): it runs the tests, then builds the **signed** release: server package for amd64/arm64/armv7, `get-hestia.sh` with the key and version embedded, signed APK, `hestia-sign` tools, `SHA256SUMS`; the key fingerprint is added to the release notes.
 
 One-time setup:
 1. Signing key, on a trusted machine (Linux shown; Windows: `hestia-sign-windows-amd64.exe keygen -dir C:\hestia-keys`, then restrict the folder):

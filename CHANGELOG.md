@@ -15,7 +15,7 @@ Security and robustness fixes after an independent review.
 - Web UI: state reset on sign-in/out, stale responses ignored.
 - Android: no default server address; sign-out distinguishes remote unpairing from local-only sign-out. versionCode 3.
 - Installation: `get-hestia.sh` downloads the latest release, verifies it with the embedded publisher key before running anything, and starts a guided setup (language, domain, certificate, new or restore, updates, administrator) in English or Italian; password typos are asked again instead of aborting. The package ships `update.pub` (pinned on first install) and defaults the update check to the repository it was built from (github.com/Leproide/Hestia).
-- CI: every push builds and tests and keeps unsigned artifacts; tags publish the signed package, `get-hestia.sh`, signed APK and the key fingerprint in the release notes.
+- CI: runs only for version tags: tests, then publishes the signed package, `get-hestia.sh`, signed APK and the key fingerprint in the release notes.
 - Docs: screenshots of users, pairing, 2FA, system, settings, light/dark themes and both languages.
 - Release: executable bits from the manifest regardless of packing OS; `hestia-sign keygen` refuses to overwrite and writes the private key 0600; CI split into a secret-free test job and a tag-only signed release job.
 

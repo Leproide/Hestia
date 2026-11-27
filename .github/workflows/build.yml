@@ -1,5 +1,6 @@
-# Hestia - CI: build and tests on every push/PR (unsigned artifacts kept for
-# 14 days); signed release only for version tags.
+# Hestia - CI: runs ONLY for version tags vX.Y.Z (tests, then the signed
+# release). Pushing commits does not start any build. It can also be started
+# by hand from the Actions tab (tests only, nothing is published).
 # Author: https://github.com/Leproide
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
@@ -19,9 +20,7 @@ name: build
 
 on:
   push:
-    branches: [main]
     tags: ['v*.*.*']
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -29,7 +28,7 @@ permissions:
 
 jobs:
   test:
-    # No secrets, read-only token: safe for pull requests from forks.
+    # No secrets, read-only token.
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -56,17 +55,6 @@ jobs:
       - name: Android debug build
         working-directory: android
         run: ./gradlew --no-daemon assembleDebug
-
-      - name: Keep unsigned build outputs (testing only, not for production)
-        uses: actions/upload-artifact@v7
-        with:
-          name: hestia-unsigned-${{ github.sha }}
-          retention-days: 14
-          if-no-files-found: error
-          path: |
-            dist/hestia-*.zip
-            dist/get-hestia.sh
-            android/app/build/outputs/apk/debug/*.apk
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
