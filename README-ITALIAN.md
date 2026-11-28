@@ -1,16 +1,14 @@
 # Hestia
 
-**Liste condivise per famiglie e piccoli gruppi** — spesa, ordini da asporto, serata pizza, cose da fare — su un server che gestisci tu. Tutti vedono la stessa lista in tempo reale, spuntano gli elementi dal telefono o dal browser, e ogni lista la vede solo chi scegli tu.
+**Liste condivise per famiglie e piccoli gruppi** (spesa, ordini da asporto, serata pizza, cose da fare) su un server che gestisci tu. Tutti vedono la stessa lista in tempo reale, spuntano gli elementi dal telefono o dal browser, e ogni lista la vede solo chi scegli tu.
 
 Hestia è un piccolo server Go con interfaccia web integrata, più un'app Android. Il nome viene da *Hestia*, la dea greca del focolare.
 
 🇬🇧 English documentation: [README.md](README.md) · Storico delle versioni: [CHANGELOG.md](CHANGELOG.md)
 
-| Web: liste | Web: una lista condivisa | App Android (**Mockup**) |
-|---|---|---|
-| ![Interfaccia web: home con liste preferite e condivise, avanzamento e membri](docs/images/it/web-lists.png) | ![Interfaccia web: la lista condivisa "Spesa della settimana" con una nota, elementi da fare e completati](docs/images/it/web-list.png) | ![Mockup dell'app Android in tema scuro con la lista "Spesa della settimana"](docs/images/it/android-list-mockup.png) |
+![Interfaccia web di Hestia: la lista condivisa "Spesa della settimana" con una nota, elementi da fare e completati](docs/screenshots/it/list.png)
 
-*Le schermate usano il tema scuro (è disponibile anche il tema chiaro) e dati di prova. Le immagini Android sono **mockup** fedeli all'interfaccia dell'app. QR code e codici sono oscurati.*
+*Le schermate usano il tema scuro e dati di prova; è disponibile anche il tema chiaro. Le immagini Android sono mockup dell'interfaccia dell'app. QR code e codici sono oscurati.*
 
 ## In breve
 
@@ -27,14 +25,14 @@ Hestia è un piccolo server Go con interfaccia web integrata, più un'app Androi
 
 ## Installazione
 
-Serve: un server Linux con systemd (amd64, arm64 o armv7 — va bene un Raspberry Pi), un nome DNS che punta al server (es. `liste.example.org`), porte 80 e 443 aperte verso Internet.
+Serve: un server Linux con systemd (amd64, arm64 o armv7; va bene un Raspberry Pi), un nome DNS che punta al server (es. `liste.example.org`), porte 80 e 443 aperte verso Internet.
 
 ```bash
 curl -fsSLO https://github.com/Leproide/Hestia/releases/latest/download/get-hestia.sh
 sudo bash get-hestia.sh
 ```
 
-Fine. Lo script scarica l'ultimo rilascio, **ne verifica la firma** con la chiave dell'autore contenuta nello script (prima di eseguire qualsiasi cosa del pacchetto), poi chiede — in italiano o in inglese, a scelta all'inizio:
+Fine. Lo script scarica l'ultimo rilascio, **ne verifica la firma** con la chiave dell'autore contenuta nello script (prima di eseguire qualsiasi cosa del pacchetto), poi chiede, in italiano o in inglese (a scelta all'inizio):
 
 1. l'indirizzo del server (nome DNS);
 2. il certificato: gratuito e automatico (Let's Encrypt, e-mail facoltativa) oppure file tuoi;
@@ -64,12 +62,19 @@ openssl pkeyutl -verify -pubin -inkey hv/pub.pem -rawin -in hv/manifest.json -si
 
 ## Schermate
 
-| | |
+| **Liste** | **Accesso** |
 |---|---|
-| **Utenti** (admin): account, ruoli, permessi<br>![Pagina Utenti: quattro account con ruoli e permessi](docs/images/it/web-users.png) | **Nuovo utente**<br>![Modulo nuovo utente: colore avatar, nome, nome utente, password generata, ruolo e permessi](docs/images/it/web-user-new-dark.png) |
-| **Associazione dell'app**: QR code monouso, valido 10 minuti<br>![Finestra di associazione con QR code oscurato, indirizzo del server e codice monouso](docs/images/it/web-pairing-dark.png) | **Attivazione della verifica in due passaggi**<br>![Attivazione 2FA: QR code oscurato, chiave manuale e campo di verifica](docs/images/it/web-mfa-setup.png) |
-| **Sistema**: repository degli aggiornamenti, aggiornamenti firmati, backup<br>![Pagina Sistema: indirizzo pubblico, repository dei rilasci, versione installata, chiave fidata, pulsanti di aggiornamento](docs/images/it/web-system.png) | **Impostazioni**: account, foto, tema, lingua, sicurezza<br>![Pagina Impostazioni in tema scuro](docs/images/it/web-settings-dark.png) |
-| **Accesso**<br>![Pagina di accesso](docs/images/it/web-login.png) | **Browser del telefono** e **Android: primo avvio** (**Mockup**)<br><img src="docs/images/it/web-mobile-dark.png" alt="Interfaccia web su telefono" width="200"> <img src="docs/images/it/android-pair-mockup.png" alt="Mockup della schermata di associazione Android: scansiona QR code o inserisci server e codice" width="200"> |
+| ![Home con liste preferite e condivise, avanzamento e membri](docs/screenshots/it/lists.png) | ![Pagina di accesso](docs/screenshots/it/login.png) |
+| **Utenti (admin)** | **Nuovo utente** |
+| ![Pagina Utenti: account, ruoli e permessi](docs/screenshots/it/users.png) | ![Modulo nuovo utente: colore avatar, nome, nome utente, password generata, ruolo e permessi](docs/screenshots/it/user-new.png) |
+| **Associazione dell'app** | **Verifica in due passaggi** |
+| ![Finestra di associazione con QR code oscurato, indirizzo del server e codice monouso](docs/screenshots/it/pairing.png) | ![Attivazione 2FA: QR code oscurato, chiave manuale e campo di verifica](docs/screenshots/it/two-factor.png) |
+| **Sistema e aggiornamenti** | **Impostazioni** |
+| ![Pagina Sistema: indirizzo pubblico, repository dei rilasci, versione installata, chiave fidata, pulsanti di aggiornamento](docs/screenshots/it/system.png) | ![Impostazioni: account, foto, tema, lingua, sicurezza](docs/screenshots/it/settings.png) |
+
+| **Browser del telefono** | **App Android (Mockup)** | **Android, primo avvio (Mockup)** |
+|---|---|---|
+| <img src="docs/screenshots/it/phone-browser.png" alt="Interfaccia web su telefono" width="260"> | <img src="docs/screenshots/it/android-list-mockup.png" alt="Mockup dell'app Android con una lista condivisa" width="260"> | <img src="docs/screenshots/it/android-pair-mockup.png" alt="Mockup della schermata di associazione Android: scansiona QR code o inserisci server e codice" width="260"> |
 
 ## App Android
 

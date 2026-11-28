@@ -1,16 +1,14 @@
 # Hestia
 
-**Shared lists for families and small groups** — groceries, take-away orders, pizza night, to-dos — on a server you host yourself. Everyone sees the same list live, ticks items off from the phone or the browser, and only the people you choose can see each list.
+**Shared lists for families and small groups** (groceries, take-away orders, pizza night, to-dos) on a server you host yourself. Everyone sees the same list live, ticks items off from the phone or the browser, and only the people you choose can see each list.
 
 Hestia is one small Go server with a built-in web UI, plus an Android app. Named after *Hestia*, the Greek goddess of the hearth.
 
 🇮🇹 Documentazione in italiano: [README-ITALIAN.md](README-ITALIAN.md) · Release history: [CHANGELOG.md](CHANGELOG.md)
 
-| Web: lists | Web: a shared list | Android app (**Mockup**) |
-|---|---|---|
-| ![Web UI: home with favourite and shared lists, progress and members](docs/images/web-lists.png) | ![Web UI: the shared list "Weekly groceries" with a note, open and completed items](docs/images/web-list.png) | ![Mockup of the Android app in dark theme showing the "Weekly groceries" list](docs/images/android-list-mockup.png) |
+![Hestia web UI: the shared list "Weekly groceries" with a note, open and completed items](docs/screenshots/en/list.png)
 
-*Screenshots use the dark theme (a light theme is also available) and demo data. Android images are **mockups** faithful to the app UI. QR codes and codes are blanked out.*
+*Screenshots use the dark theme and demo data; a light theme is also available. Android images are mockups of the app UI. QR codes and codes are blanked out.*
 
 ## Highlights
 
@@ -27,14 +25,14 @@ Hestia is one small Go server with a built-in web UI, plus an Android app. Named
 
 ## Install
 
-You need: a Linux server with systemd (amd64, arm64 or armv7 — a Raspberry Pi works), a DNS name pointing to it (e.g. `lists.example.org`), ports 80 and 443 open to the Internet.
+You need: a Linux server with systemd (amd64, arm64 or armv7; a Raspberry Pi works), a DNS name pointing to it (e.g. `lists.example.org`), ports 80 and 443 open to the Internet.
 
 ```bash
 curl -fsSLO https://github.com/Leproide/Hestia/releases/latest/download/get-hestia.sh
 sudo bash get-hestia.sh
 ```
 
-That's it. The script downloads the latest release, **checks its signature** against the publisher key built into it (before anything from the package runs), then asks — in English or Italian, chosen first:
+That's it. The script downloads the latest release, **checks its signature** against the publisher key built into it (before anything from the package runs), then asks, in English or Italian (chosen first):
 
 1. the server address (DNS name);
 2. the certificate: free and automatic (Let's Encrypt, optional e-mail) or your own files;
@@ -64,12 +62,19 @@ openssl pkeyutl -verify -pubin -inkey hv/pub.pem -rawin -in hv/manifest.json -si
 
 ## Screenshots
 
-| | |
+| **Lists** | **Sign-in** |
 |---|---|
-| **Users** (admin): accounts, roles, permissions<br>![Users page: four accounts with roles and permissions](docs/images/web-users.png) | **New user**<br>![New user form: avatar colour, name, username, generated password, role and permissions](docs/images/web-user-new-dark.png) |
-| **Pairing the app**: one-time QR code, valid 10 minutes<br>![Pairing dialog with a blanked QR code, server address and one-time code](docs/images/web-pairing-dark.png) | **Two-factor authentication setup**<br>![2FA setup: blanked QR code, manual key and verification field](docs/images/web-mfa-setup.png) |
-| **System**: update repository, signed updates, backup<br>![System page: public address, release repository, installed version, trusted key, update buttons](docs/images/web-system.png) | **Settings**: account, photo, theme, language, security<br>![Settings page in dark theme](docs/images/web-settings-dark.png) |
-| **Sign-in**<br>![Sign-in page](docs/images/web-login.png) | **Phone browser** and **Android: first start** (**Mockup**)<br><img src="docs/images/web-mobile-dark.png" alt="Web UI on a phone" width="200"> <img src="docs/images/android-pair-mockup.png" alt="Mockup of the Android pairing screen: scan QR code or enter server and code" width="200"> |
+| ![Home with favourite and shared lists, progress and members](docs/screenshots/en/lists.png) | ![Sign-in page](docs/screenshots/en/login.png) |
+| **Users (admin)** | **New user** |
+| ![Users page: accounts, roles and permissions](docs/screenshots/en/users.png) | ![New user form: avatar colour, name, username, generated password, role and permissions](docs/screenshots/en/user-new.png) |
+| **Pairing the app** | **Two-factor authentication** |
+| ![Pairing dialog with a blanked QR code, server address and one-time code](docs/screenshots/en/pairing.png) | ![2FA setup: blanked QR code, manual key and verification field](docs/screenshots/en/two-factor.png) |
+| **System and updates** | **Settings** |
+| ![System page: public address, release repository, installed version, trusted key, update buttons](docs/screenshots/en/system.png) | ![Settings: account, photo, theme, language, security](docs/screenshots/en/settings.png) |
+
+| **Phone browser** | **Android app (Mockup)** | **Android first start (Mockup)** |
+|---|---|---|
+| <img src="docs/screenshots/en/phone-browser.png" alt="Web UI on a phone" width="260"> | <img src="docs/screenshots/en/android-list-mockup.png" alt="Mockup of the Android app showing a shared list" width="260"> | <img src="docs/screenshots/en/android-pair-mockup.png" alt="Mockup of the Android pairing screen: scan QR code or enter server and code" width="260"> |
 
 ## Android app
 
