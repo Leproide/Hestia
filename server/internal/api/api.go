@@ -132,6 +132,7 @@ func New(st *store.Store, cfg Config) *Server {
 
 	m.HandleFunc("POST /api/logout", s.authed(s.handleLogout, true))
 	m.HandleFunc("GET /api/me", s.authed(s.handleMe, true))
+	m.HandleFunc("GET /api/version", s.authed(s.handleVersion, true))
 	m.HandleFunc("POST /api/me/password", s.authed(s.handleChangePassword, true))
 	m.HandleFunc("PUT /api/me", s.authed(s.handleUpdateMe, false))
 	m.HandleFunc("PUT /api/me/avatar", s.authed(s.handlePutMyAvatar, false))
@@ -567,6 +568,14 @@ func (s *Server) handleChanges(w http.ResponseWriter, r *http.Request) {
 	}
 	rev := s.st.WaitChange(r.Context(), since, longPollTimeout)
 	writeJSON(w, http.StatusOK, map[string]int64{"rev": rev})
+}
+
+// handleVersion tells signed-in clients which version the server runs. The
+// Android app offers its own update when the server is newer, so the phones
+// ask their server and not the GitHub API (no rate limit, no third party on
+// every app opening). Unauthenticated callers never see the version.
+func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"version": version.Version})
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {

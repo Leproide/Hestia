@@ -39,6 +39,11 @@ import java.security.MessageDigest
  * In-app updates from the GitHub releases of the project. Blocking calls:
  * use them from a background dispatcher.
  *
+ * Which version to install comes from the paired Hestia server (the app
+ * follows its server, see UpdateState); the GitHub API is only a fallback
+ * for servers older than 2.0.8. The files are always downloaded from this
+ * project's own release.
+ *
  * Trust: the APK comes over HTTPS from the project's release page and must
  * match the SHA-256 listed in that release's SHA256SUMS; Android then
  * installs it only if it is signed with the same key as the installed app,
@@ -108,6 +113,18 @@ object AppUpdater {
         } finally {
             c.disconnect()
         }
+    }
+
+    /**
+     * Release files of [version] (no API call: release downloads are plain
+     * links). Null if [version] is not MAJOR.MINOR.PATCH.
+     */
+    fun forVersion(version: String): Release? {
+        val v = version.trim().removePrefix("v")
+        if (parseVersion(v) == null) return null
+        val apkName = "hestia-android-$v.apk"
+        val base = "${DOWNLOAD_PREFIX}v$v/"
+        return Release(v, "", apkName, base + apkName, base + "SHA256SUMS")
     }
 
     /** Latest published (non-draft, non-prerelease) release with an APK, or null. */

@@ -42,6 +42,11 @@ import java.time.ZoneId
  * In-app update state: check every time the app comes to the foreground (if
  * enabled), dialog, download, install. "Not now" silences the automatic
  * reminder until the next day.
+ *
+ * The app follows its server: an update is offered when the paired server
+ * runs a newer version than the app, and the APK of that same version is
+ * downloaded from the project's GitHub release. Servers older than 2.0.8
+ * (no /api/version) and unpaired apps fall back to GitHub's latest release.
  */
 class UpdateState(private val prefs: Prefs, private val app: AppState) {
     var enabled by mutableStateOf(prefs.updateCheck)
@@ -78,8 +83,9 @@ class UpdateState(private val prefs: Prefs, private val app: AppState) {
 
     /**
      * Automatic check each time the app is opened, unless snoozed with "Not
-     * now" (until tomorrow). Openings within a few minutes reuse the last
-     * answer, to stay well inside GitHub's API limits. [manual] skips both.
+     * now" (until tomorrow). Openings within a minute reuse the last answer
+     * (returning from the system install dialog, for example). [manual]
+     * skips both.
      */
     suspend fun check(ctx: Context, manual: Boolean) {
         if (checking || installing) return
@@ -93,7 +99,10 @@ class UpdateState(private val prefs: Prefs, private val app: AppState) {
         }
         checking = true
         try {
-            val rel = withContext(Dispatchers.IO) { AppUpdater.latest() }
+            val rel = withContext(Dispatchers.IO) {
+                val server = app.serverVersion()
+                if (server != null) AppUpdater.forVersion(server) else AppUpdater.latest()
+            }
             prefs.updateLastCheck = now
             if (rel != null && AppUpdater.isNewer(rel.version, currentVersion(ctx))) {
                 available = rel
@@ -158,6 +167,6 @@ class UpdateState(private val prefs: Prefs, private val app: AppState) {
     }
 
     private companion object {
-        const val RECHECK_MS = 10L * 60 * 1000
+        const val RECHECK_MS = 60L * 1000
     }
 }

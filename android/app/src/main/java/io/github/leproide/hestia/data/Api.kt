@@ -159,6 +159,13 @@ class Api(baseUrl: String, private val token: String?) {
 
     fun me(): User = User.from(obj("GET", "/api/me"))
 
+    /** Version the server runs, or null if the server predates /api/version. */
+    fun serverVersion(): String? = try {
+        obj("GET", "/api/version").optString("version").ifEmpty { null }
+    } catch (e: ApiException) {
+        if (e.status == 404) null else throw e
+    }
+
     fun changePassword(current: String, new: String) {
         request("POST", "/api/me/password", JSONObject().put("current", current).put("new", new))
     }

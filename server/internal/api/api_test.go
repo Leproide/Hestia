@@ -23,6 +23,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"github.com/Leproide/Hestia/server/internal/version"
 	"image"
 	"image/jpeg"
 	"io"
@@ -220,6 +221,12 @@ func TestFlow(t *testing.T) {
 	}
 	if code, _, _, _ := c.do("GET", "/api/lists/"+lid, admin, nil, nil); code != 404 {
 		t.Fatalf("list survived owner deletion: %d", code)
+	}
+	if code, v, _, _ := c.do("GET", "/api/version", admin, nil, nil); code != 200 || v["version"] != version.Version {
+		t.Fatalf("version for a signed-in user: %d %v", code, v)
+	}
+	if code, _, _, _ := c.do("GET", "/api/version", "", nil, nil); code != 401 {
+		t.Fatalf("version without a session must be refused: %d", code)
 	}
 	if code, _, _, _ := c.do("GET", "/api/me", saraTok, nil, nil); code != 401 {
 		t.Fatalf("deleted user's token still valid: %d", code)

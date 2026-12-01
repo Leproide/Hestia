@@ -182,14 +182,14 @@
     <!-- Aggiornamenti dell'app (2.0.3) -->
     <string name="app_updates">Aggiornamenti dell\'app</string>
     <string name="update_check_auto">Controlla nuove versioni</string>
-    <string name="update_check_hint">A ogni apertura dell\'app, su github.com/Leproide/Hestia. \"Non ora\" rimanda a domani. Non viene installato nulla senza la tua conferma.</string>
+    <string name="update_check_hint">A ogni apertura dell\'app: se il tuo server Hestia ha una versione più recente, l\'app corrispondente viene scaricata da github.com/Leproide/Hestia. \"Non ora\" rimanda a domani. Non viene installato nulla senza la tua conferma.</string>
     <string name="update_check_now">Controlla ora</string>
     <string name="update_version">Versione installata: %1$s</string>
     <string name="update_available_title">Disponibile Hestia %1$s</string>
     <string name="update_available_text">Scaricare e installare ora la nuova versione? Liste e accesso restano invariati.</string>
     <string name="update_install">Aggiorna</string>
     <string name="update_later">Non ora</string>
-    <string name="update_none">Hai già l\'ultima versione.</string>
+    <string name="update_none">Nessun aggiornamento disponibile.</string>
     <string name="update_failed">Aggiornamento non completato. Riprova più tardi.</string>
     <string name="update_allow_install">Consenti a Hestia di installare app, poi tocca di nuovo Aggiorna.</string>
     <string name="update_downloading">Download dell\'aggiornamento…</string>

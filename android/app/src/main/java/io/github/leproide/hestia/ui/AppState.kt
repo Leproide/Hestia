@@ -224,6 +224,16 @@ class AppState(private val prefs: Prefs) {
 
     // ---- session ----
 
+    /**
+     * Version of the paired server (blocking call, use a background
+     * dispatcher). Null when not signed in or when the server is older than
+     * /api/version; network and session errors are thrown.
+     */
+    fun serverVersion(): String? {
+        if (token == null || Api.normalizeBaseUrl(serverUrl) == null) return null
+        return api().serverVersion()
+    }
+
     /** Called at startup: restore the session if a token is stored. */
     suspend fun start() {
         if (token == null || Api.normalizeBaseUrl(serverUrl) == null) {
