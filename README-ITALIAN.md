@@ -153,6 +153,7 @@ I server installati da un rilascio usano come sorgente predefinita degli aggiorn
 
 - L'autenticità della prima installazione dipende dalla fonte del download (GitHub via HTTPS) o da una chiave ottenuta separatamente (`--pubkey`); da lì in poi ogni aggiornamento deve essere firmato con la chiave fissata.
 - Lo scanner QR richiede i Google Play services; senza, usa l'inserimento manuale.
+- Con IPv6 disattivato nel kernel il sito nginx di Hestia ascolta solo in IPv4; altri siti con righe `listen [::]:...` (compreso il sito predefinito di nginx) impediscono a nginx di partire e vanno corretti a mano (l'installer avvisa).
 - Le app Android precedenti alla 2.0.11, e qualsiasi altro client che non invia `expectedText`, modificano il testo delle voci senza il controllo delle modifiche contemporanee.
 - Il controllo aggiornamenti legge i rilasci pubblici di GitHub/Gitea/Forgejo (senza token: un repository privato non si può controllare; carica i pacchetti a mano).
 - Un solo processo server e un file dati JSON: pensato per famiglie e piccoli gruppi (dati fino a 32 MiB, 200 utenti).

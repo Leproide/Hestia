@@ -2,6 +2,14 @@
 
 Author: https://github.com/Leproide — License: GPL-3.0
 
+## 2.0.13
+
+Fixes found by installing from scratch on a clean Ubuntu 24.04 with systemd (guided install, own certificate, restore of a backup, web update, reboot).
+
+- Web update with an own certificate stored under `/root` or `/home`: the update helper could not see it (`ProtectHome=yes`), rewrote the nginx site without HTTPS and still reported success, so the web UI went offline on port 443. The helper now sees those folders read-only; an own certificate that cannot be read is an error instead of an HTTP-only site, and when updating from an older version the existing site is left as it is. Let's Encrypt installs were not affected.
+- nginx site: the IPv6 listeners (`[::]:80`, `[::]:443`) are written only when the kernel has IPv6; with IPv6 disabled nginx refused the whole configuration. The installer warns that other sites with `[::]` listeners (nginx's own default site included) also stop nginx in that case.
+- Installer: after a restore the final message says to sign in with the existing account, not with "the administrator you just created".
+
 ## 2.0.12
 
 - Android: connected to a server older than 2.0.11 (which refuses the new `expectedText` field), the app saves text edits as before, without the concurrent-edit check, instead of failing.

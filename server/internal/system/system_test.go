@@ -102,3 +102,68 @@ func TestServiceAccountChecks(t *testing.T) {
 		t.Fatal("root or human account accepted")
 	}
 }
+
+// Without IPv6 in the kernel the site has no [::] listeners (nginx -t would
+// fail); with it, both families are served.
+func TestNginxSiteIPv6(t *testing.T) {
+	p := Paths{Root: t.TempDir()}
+	os.MkdirAll(filepath.Dir(p.Abs("/etc/ssl/h.pem")), 0o755)
+	os.WriteFile(p.Abs("/etc/ssl/h.pem"), []byte("x"), 0o600)
+	os.WriteFile(p.Abs("/etc/ssl/h.key"), []byte("x"), 0o600)
+	c := Config{Domain: "hestia.example.org"}
+	c.TLS.Cert, c.TLS.Key = "/etc/ssl/h.pem", "/etc/ssl/h.key"
+	old := ipv6Available
+	defer func() { ipv6Available = old }()
+	for _, v6 := range []bool{false, true} {
+		ipv6Available = func() bool { return v6 }
+		_, site, err := RenderNginx(p, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(site, "[::]:80") && strings.Contains(site, "[::]:443"); got != v6 {
+			t.Fatalf("ipv6=%v but site:\n%s", v6, site)
+		}
+		if !strings.Contains(site, "listen 80;") || !strings.Contains(site, "listen 443 ssl;") {
+			t.Fatalf("IPv4 listeners missing:\n%s", site)
+		}
+	}
+}
+
+// An own certificate that cannot be read is an error, not an HTTP-only site.
+func TestNginxCustomCertMissingIsError(t *testing.T) {
+	p := Paths{Root: t.TempDir()}
+	c := Config{Domain: "hestia.example.org"}
+	c.TLS.Mode, c.TLS.Cert, c.TLS.Key = "custom", "/root/tls/fullchain.pem", "/root/tls/key.pem"
+	if _, site, err := RenderNginx(p, c); err == nil {
+		t.Fatalf("missing own certificate rendered a site:\n%s", site)
+	}
+	c.TLS.Mode = "letsencrypt" // first run: plain HTTP for the challenge
+	if _, site, err := RenderNginx(p, c); err != nil || strings.Contains(site, "443") {
+		t.Fatalf("letsencrypt first run: %v\n%s", err, site)
+	}
+}
+
+// From the old update helper (ProtectHome=yes) an own certificate under
+// /root is invisible: an existing site is left unchanged instead of
+// failing the update or dropping HTTPS.
+func TestApplyNginxKeepsSiteWhenCertHidden(t *testing.T) {
+	p := Paths{Root: t.TempDir()}
+	c := Config{Domain: "hestia.example.org"}
+	c.TLS.Mode, c.TLS.Cert, c.TLS.Key = "custom", "/root/tls/fullchain.pem", "/root/tls/key.pem"
+	c.Nginx.Site, c.Nginx.RateLimit = "/etc/nginx/sites-available/hestia.conf", "/etc/nginx/conf.d/hestia-ratelimit.conf"
+	site := p.Abs(c.Nginx.Site)
+	os.MkdirAll(filepath.Dir(site), 0o755)
+	old := "# " + ManagedMarker + "\nserver { listen 443 ssl; }\n"
+	os.WriteFile(site, []byte(old), 0o644)
+	a := &Applier{P: p}
+	if _, err := a.applyNginx(c); err != nil {
+		t.Fatalf("apply failed: %v", err)
+	}
+	if b, _ := os.ReadFile(site); string(b) != old {
+		t.Fatalf("site changed:\n%s", b)
+	}
+	os.Remove(site)
+	if _, err := a.applyNginx(c); err == nil {
+		t.Fatal("first configuration without a readable certificate accepted")
+	}
+}

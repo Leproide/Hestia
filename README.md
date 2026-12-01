@@ -153,6 +153,7 @@ Servers installed from a release use the repository it was built from (`--repo` 
 
 - Authenticity of a first installation rests on the download source (GitHub over HTTPS) or on a key you obtained separately (`--pubkey`); after that, every update must be signed with the pinned key.
 - The QR scanner needs Google Play services; without them use manual entry.
+- With IPv6 disabled in the kernel, Hestia's nginx site listens on IPv4 only; other sites with `listen [::]:...` lines (nginx's own default site included) stop nginx from starting and must be fixed by hand (the installer warns).
 - Android apps older than 2.0.11, and any other client that does not send `expectedText`, edit item texts without the concurrent-edit check.
 - The update check reads public GitHub/Gitea/Forgejo releases (no token: a private repository cannot be checked; upload packages by hand).
 - One server process and one JSON data file: designed for families and small groups (data capped at 32 MiB, 200 users).

@@ -12,4 +12,6 @@ ExecStart={{.Binary}} update-worker
 TimeoutStartSec=45min
 UMask=0022
 PrivateTmp=yes
-ProtectHome=yes
+# read-only, not hidden: a custom certificate may live under /root or
+# /home, and the helper must see it to render the site and run nginx -t.
+ProtectHome=read-only

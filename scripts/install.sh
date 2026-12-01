@@ -317,6 +317,10 @@ command -v nginx >/dev/null || need+=(nginx)
 command -v curl >/dev/null || need+=(curl)
 [[ -e /etc/ssl/certs/ca-certificates.crt || -e /etc/pki/tls/certs/ca-bundle.crt ]] || need+=(ca-certificates)
 command -v runuser >/dev/null || need+=(util-linux)
+if [[ ! -e /proc/net/if_inet6 ]]; then
+  # Hestia's own site then listens on IPv4 only; other sites are not touched.
+  warn "$(L "IPv6 is disabled in this kernel: any nginx site with 'listen [::]:...' (nginx's own default site included) stops nginx from starting. If nginx fails below, remove those [::] lines from the other sites and run the installer again." "IPv6 è disattivato in questo kernel: qualsiasi sito nginx con 'listen [::]:...' (compreso il sito predefinito di nginx) impedisce a nginx di partire. Se più sotto nginx fallisce, togli quelle righe [::] dagli altri siti e rilancia l'installer.")"
+fi
 if (( ${#need[@]} )); then
   info "missing: ${need[*]}"
   confirm "$(L "Install them with $PM now?" "Li installo ora con $PM?")" y || die "install ${need[*]} and run the installer again"
@@ -414,6 +418,7 @@ elif [[ -n "$RESTORE" ]]; then
 else
   step "$(L "First administrator" "Primo amministratore")"
   as_hestia setup --data "$DATA" --public-url "https://$DOMAIN"
+  created_admin=1
 fi
 if [[ -n "$REPO" ]]; then as_hestia settings --data "$DATA" --repo-url "$REPO"; fi
 
@@ -453,7 +458,11 @@ fi
 echo "$VERSION" > "$STATE"
 
 step "$(L "Hestia $VERSION is installed" "Hestia $VERSION è installato")"
-info "$(L "Web UI:   https://$DOMAIN  (sign in with the administrator you just created)" "Web:      https://$DOMAIN  (accedi con l'amministratore appena creato)")"
+if [[ -n "${created_admin:-}" ]]; then
+  info "$(L "Web UI:   https://$DOMAIN  (sign in with the administrator you just created)" "Web:      https://$DOMAIN  (accedi con l'amministratore appena creato)")"
+else
+  info "$(L "Web UI:   https://$DOMAIN  (sign in with your existing account)" "Web:      https://$DOMAIN  (accedi con il tuo account esistente)")"
+fi
 info "$(L "App:      Settings > Sessions and devices > Pair an app, then scan the QR code with Hestia for Android" "App:      Impostazioni > Sessioni e dispositivi > Associa un'app, poi inquadra il QR code con Hestia per Android")"
 info "$(L "Service:  systemctl status hestia      Logs: journalctl -u hestia" "Servizio: systemctl status hestia      Log: journalctl -u hestia")"
 if [[ -f "$(R /etc/hestia/update.pub)" ]]; then

@@ -289,21 +289,42 @@ func RenderUnits(p Paths) (map[string]string, error) {
 type NginxData struct {
 	Domain, Listen, Cert, Key, Webroot string
 	TLS                                bool
+	// IPv6: also listen on [::]. Off when the kernel has no IPv6 (booted
+	// with ipv6.disable=1, some VPS and containers): nginx would refuse a
+	// [::] listener there and the whole configuration test would fail.
+	IPv6 bool
 }
+
+// ipv6Available reports whether the kernel supports IPv6 sockets
+// (variable for tests).
+var ipv6Available = func() bool {
+	_, err := os.Stat("/proc/net/if_inet6")
+	return err == nil
+}
+
+// ErrCertNotVisible: an own certificate configured in system.json cannot be
+// seen by this process.
+var ErrCertNotVisible = errors.New("own certificate or key not readable")
 
 // RenderNginx returns the rate-limit snippet and the site file.
 func RenderNginx(p Paths, c Config) (rate, site string, err error) {
-	d := NginxData{Domain: c.Domain, Listen: p.Listen(), Cert: c.TLS.Cert, Key: c.TLS.Key, Webroot: c.TLS.Webroot}
+	d := NginxData{Domain: c.Domain, Listen: p.Listen(), Cert: c.TLS.Cert, Key: c.TLS.Key, Webroot: c.TLS.Webroot, IPv6: ipv6Available()}
 	if d.Webroot == "" {
 		d.Webroot = "/var/www/acme-hestia"
 	}
-	// HTTPS only once the certificate exists (first Let's Encrypt run
-	// needs the plain-HTTP site for the ACME challenge).
+	// Let's Encrypt: HTTPS only once the certificate exists (the first run
+	// needs the plain-HTTP site for the ACME challenge). Own certificate:
+	// always HTTPS; if its files cannot be seen the configuration is
+	// refused, never silently turned into an HTTP-only site (an update
+	// would otherwise take HTTPS down and still report success).
 	if c.TLS.Cert != "" && c.TLS.Key != "" {
-		if _, e1 := os.Stat(p.Abs(c.TLS.Cert)); e1 == nil {
-			if _, e2 := os.Stat(p.Abs(c.TLS.Key)); e2 == nil {
-				d.TLS = true
-			}
+		_, e1 := os.Stat(p.Abs(c.TLS.Cert))
+		_, e2 := os.Stat(p.Abs(c.TLS.Key))
+		switch {
+		case e1 == nil && e2 == nil:
+			d.TLS = true
+		case c.TLS.Mode == "custom":
+			return "", "", fmt.Errorf("%w: %s or %s: %v %v", ErrCertNotVisible, c.TLS.Cert, c.TLS.Key, e1, e2)
 		}
 	}
 	if rate, err = render("templates/nginx-ratelimit.conf", d); err != nil {
@@ -505,6 +526,17 @@ func (a *Applier) applyNginx(c Config) ([]string, error) {
 		return nil, errors.New("system.json: nginx is managed but domain/site paths are missing")
 	}
 	rate, site, err := RenderNginx(p, c)
+	if errors.Is(err, ErrCertNotVisible) {
+		// The update helper of versions up to 2.0.12 hid /root and /home
+		// (ProtectHome=yes) and an own certificate may live there. If the
+		// site already exists it is left exactly as it is (still HTTPS);
+		// the next apply, from the new unit, renders it normally.
+		if _, serr := os.Stat(p.Abs(c.Nginx.Site)); serr == nil {
+			a.logf("own certificate not readable from here (%v): nginx site left unchanged", err)
+			return nil, nil
+		}
+		return nil, err
+	}
 	if err != nil {
 		return nil, err
 	}
