@@ -232,7 +232,7 @@
     recoveryTitle: 'Recovery codes', recoveryText: 'Each code works once if you lose the phone. Save them now: they are not shown again.',
     download: 'Download', confirmTitle: 'Confirm it is you', currentPwShort: 'Password', codeShort: '2FA code (or recovery code)',
     sessions: 'Sessions and devices', webSessions: 'Browsers', devicesT: 'Paired apps', thisBrowser: 'this browser', thisDevice: 'this device',
-    lastSeen: 'Last seen {0}', revoke: 'Revoke', signOutOthers: 'Sign out other browsers', rename: 'Rename', noDevices: 'No app paired yet.',
+    lastSeen: 'Last seen {0}', revoke: 'Revoke', signOutOthers: 'Sign out other browsers', rename: 'Rename', noDevices: 'No app paired yet.', noSessions: 'Not signed in on any browser.',
     pairDevice: 'Pair an app', pairTitle: 'Pair the Android app', pairText: 'In the app choose "Scan QR code", or "Enter manually" with the server and code below.',
     pairServer: 'Server', pairCode: 'Code', pairExpires: 'Valid once, for {0}', pairExpired: 'The code has expired.', pairDone: 'Done',
     pairHow: 'How do you want to pair?', pairQrOpt: 'QR code (10 min)', pairLinkOpt: 'Link {0} h',
@@ -282,7 +282,7 @@
     recoveryTitle: 'Codici di recupero', recoveryText: 'Ogni codice funziona una volta se perdi il telefono. Salvali adesso: non verranno più mostrati.',
     download: 'Scarica', confirmTitle: 'Conferma la tua identità', currentPwShort: 'Password', codeShort: 'Codice 2FA (o di recupero)',
     sessions: 'Sessioni e dispositivi', webSessions: 'Browser', devicesT: 'App associate', thisBrowser: 'questo browser', thisDevice: 'questo dispositivo',
-    lastSeen: 'Ultimo accesso {0}', revoke: 'Revoca', signOutOthers: 'Esci dagli altri browser', rename: 'Rinomina', noDevices: 'Nessuna app associata.',
+    lastSeen: 'Ultimo accesso {0}', revoke: 'Revoca', signOutOthers: 'Esci dagli altri browser', rename: 'Rinomina', noDevices: 'Nessuna app associata.', noSessions: 'Nessun accesso da browser.',
     pairDevice: "Associa un'app", pairTitle: "Associa l'app Android", pairText: 'Nell\'app scegli "Scansiona QR code", oppure "Inserisci manualmente" con server e codice qui sotto.',
     pairServer: 'Server', pairCode: 'Codice', pairExpires: 'Valido una volta, per {0}', pairExpired: 'Il codice è scaduto.', pairDone: 'Fatto',
     pairHow: 'Come vuoi associare l\'app?', pairQrOpt: 'QR code (10 min)', pairLinkOpt: 'Link {0} ore',
@@ -1553,7 +1553,7 @@
           await api('DELETE', `${base}/devices/${encodeURIComponent(d.id)}`); await paint();
         }) }))) : [el('p', { class: 'muted small', text: t('noDevices') })];
       box.replaceChildren(...[
-        el('h3', { text: t('webSessions') }), el('div', { class: 'card' }, sessKids),
+        el('h3', { text: t('webSessions') }), el('div', { class: 'card' }, sessKids.length ? sessKids : [el('p', { class: 'muted small', text: t('noSessions') })]),
         isMe && a.sessions.length > 1 ? el('button', { type: 'button', class: 'btn secondary', text: t('signOutOthers'), onclick: () => guard(async () => {
           await api('POST', '/api/me/sessions/revoke-others'); await paint();
         }) }) : null,

@@ -304,6 +304,8 @@ details summary { cursor: pointer; color: var(--muted); padding: 4px 0; }
 hr { border: 0; border-top: 1px solid var(--border, rgba(127,127,127,.25)); margin: 8px 0; width: 100%; }
 /* Invite page (/pair) */
 .invite { width: 100%; max-width: 420px; gap: 16px; }
-.invite .btn { width: 100%; justify-content: center; text-align: center; text-decoration: none; }
+.invite .btn { width: 100%; justify-content: center; text-align: center; text-decoration: none; white-space: normal; height: auto; min-height: 48px; padding-top: 10px; padding-bottom: 10px; }
+#invite { grid-template-columns: minmax(0, 1fr); }
+.invite > * { min-width: 0; }
 .invite .mono { font-size: 15px; }
 .dlg .chips { flex-wrap: wrap; }

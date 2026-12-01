@@ -72,6 +72,8 @@ Il telefono non riceve mai una password: viene associato una volta con un codice
 
 L'amministratore può fare lo stesso per un altro utente da *Utenti → (utente) → Sessioni e dispositivi → Associa un'app per …*, per esempio per configurare il telefono di un familiare. Il telefono viene associato all'account di quell'utente, con i suoi permessi, e compare nella sua lista.
 
+![Pagina utente di Marta vista dall'amministratore: pulsante Associa un'app per Marta e il suo link di associazione in sospeso con Annulla](docs/screenshots/it/pairing-admin.png)
+
 Ogni codice vale una volta. Codici e link in sospeso sono elencati in *Codici di associazione in sospeso* e si possono annullare. Nel link il codice sta dopo il `#`: il browser non manda mai quella parte al server, quindi non finisce nei log del web server. Finché non viene usato o non scade, chi ha il link può associare un telefono a quell'account: mandalo solo alla persona a cui è destinato.
 
 | Scegli QR code o link | Il link da aprire o inviare | Aperto sul telefono |

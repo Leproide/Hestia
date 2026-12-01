@@ -2,6 +2,11 @@
 
 Author: https://github.com/Leproide — License: GPL-3.0
 
+## 2.0.7
+
+- Web: the pairing link page no longer overflows the screen on phones (long button labels now wrap).
+- Web: a user with no browser sessions shows "Not signed in on any browser" instead of an empty box.
+
 ## 2.0.6
 
 - Pairing links: besides the 10-minute QR code, *Pair an app* can create a link valid 12, 24, 48 or 72 hours. It opens a page on the server that launches the Android app with server and code filled in (useful on the same phone, where a QR code on screen cannot be scanned). The code travels in the URL fragment, so it never reaches the server logs; it works once. Pending codes and links are listed under *Sessions and devices* and can be cancelled.

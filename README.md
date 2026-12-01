@@ -72,6 +72,8 @@ The phone never receives a password: it is paired once with a one-time code and 
 
 Administrators can do the same for another user from *Users → (user) → Sessions and devices → Pair an app for …*, for example to set up a family member's phone. The phone is paired to that user's account, with that user's permissions, and shows up in their own list.
 
+![Users page of Marta for an administrator: Pair an app for Marta button and her pending pairing link with Cancel](docs/screenshots/en/pairing-admin.png)
+
 Every code works once. Pending codes and links are listed under *Pending pairing codes* and can be cancelled. In a link the code comes after the `#`: browsers never send that part to the server, so it does not end up in the web server logs. Until it is used or expires, whoever has the link can pair a phone to that account, so send it only to the person it is meant for.
 
 | Choose QR code or link | The link to open or send | Opened on the phone |
