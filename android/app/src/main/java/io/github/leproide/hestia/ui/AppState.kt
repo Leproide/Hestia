@@ -181,11 +181,13 @@ class AppState(private val prefs: Prefs) {
      * Runs [block] on the IO dispatcher. Errors are turned into a snackbar
      * message (or a forced navigation for session problems) and null is returned.
      */
-    private suspend fun <T> call(showBusy: Boolean = true, block: (Api) -> T): T? {
+    // [client] builds the HTTP client; pairing passes its own because no
+    // server is stored yet (api() would refuse the empty address).
+    private suspend fun <T> call(showBusy: Boolean = true, client: () -> Api = { api() }, block: (Api) -> T): T? {
         if (showBusy) busy = true
         lastError = null
         try {
-            return withContext(Dispatchers.IO) { block(api()) }
+            return withContext(Dispatchers.IO) { block(client()) }
         } catch (e: CancellationException) {
             // Screen left while the request was running: not an error.
             throw e
@@ -248,7 +250,9 @@ class AppState(private val prefs: Prefs) {
             message = UiMessage(R.string.err_https)
             return
         }
-        val res = call { Api(base, null).pair(code.trim(), deviceName.trim().ifEmpty { "Android" }.take(40)) } ?: return
+        val res = call(client = { Api(base, null) }) {
+            it.pair(code.trim(), deviceName.trim().ifEmpty { "Android" }.take(40))
+        } ?: return
         serverUrl = base
         prefs.serverUrl = base
         token = res.first

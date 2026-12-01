@@ -2,6 +2,11 @@
 
 Author: https://github.com/Leproide — License: GPL-3.0
 
+## 2.0.4
+
+- Android: fixed a crash when scanning the pairing QR code in release builds (R8 full mode removed internal classes of the Google code scanner, which ships no keep rules; see googlesamples/mlkit#1018). Release builds keep readable class names in crash reports.
+- Android: pairing on a phone that was never paired failed with "the address must start with https://": the request was built from the (still empty) saved server address instead of the one entered or scanned.
+
 ## 2.0.3
 
 - Android: in-app updates. Once a day (can be turned off in Settings) the app checks the latest release on GitHub; if it is newer it offers to update. The APK is checked against the release's SHA256SUMS and handed to the system installer: the user always confirms and Android accepts it only if it is signed with the same key.
