@@ -154,7 +154,70 @@ Il codice è stato sottoposto a revisione incrociata da GPT‑6.2 Astra e Claude
 
 ## API
 
-Tutte le rotte sono sotto `/api`; elenco completo nel [README in inglese](README.md#api-overview). Le app inviano `Authorization: Bearer hsd_…`, il web usa il cookie di sessione e `X-Hestia: 1` sulle scritture.
+Tutte le rotte sono sotto `/api`. Le app inviano `Authorization: Bearer hsd_…`, il web usa il cookie di sessione e `X-Hestia: 1` sulle scritture. I corpi sono JSON; gli errori sono `{"error":"codice"}`. Le rotte *solo web* rifiutano le credenziali dei dispositivi; quelle *admin* richiedono un amministratore. `GET /lists` e `GET /lists/{id}` inviano un `ETag` e rispondono `304` a `If-None-Match`.
+
+**Sessione e associazione**
+
+| Metodo | Percorso | Note |
+|---|---|---|
+| GET | `/health` | senza autenticazione: `{"status":"ok"}` (la versione solo alle chiamate locali) |
+| POST | `/login` | solo web: `{username,password,web:true}` → cookie, oppure `{mfaRequired,ticket}` |
+| POST | `/login/mfa` | `{ticket,code}` (TOTP o codice di recupero) → cookie |
+| POST | `/pair` | `{code,name,platform}` → `{token,deviceId,user}` |
+| POST | `/logout` | web: chiude la sessione; app: scollega il dispositivo |
+| GET | `/version` | `{version}` del server; l'app Android lo usa per i suoi aggiornamenti |
+
+**Utente corrente**
+
+| Metodo | Percorso | Note |
+|---|---|---|
+| GET | `/me` | utente corrente (+ `mfaSetupRequired`, `client`) |
+| PUT | `/me` | `{displayName?,color?}` |
+| POST | `/me/password` | `{current,new}` |
+| PUT/DELETE | `/me/avatar` | corpo `image/jpeg` (max 512 KB, da 16 a 1024 px) / rimuove |
+| POST | `/me/list-order` | `{listIds}`: ordine delle liste per questo utente |
+| GET | `/me/mfa` | stato della verifica in due passaggi |
+| POST | `/me/mfa/setup`, `/me/mfa/enable` | solo web: avvia l'attivazione (QR, chiave) / `{code}` → codici di recupero |
+| POST | `/me/mfa/disable`, `/me/mfa/recovery` | solo web: `{password,code}` |
+| GET | `/me/access` | sessioni, dispositivi e codici di associazione in sospeso |
+| DELETE | `/me/sessions/{id}` | solo web: chiude una sessione del browser |
+| POST | `/me/sessions/revoke-others` | solo web: chiude tutte le altre sessioni del browser |
+| PUT/DELETE | `/me/devices/{id}` | `{name}` rinomina / revoca un'app associata |
+| POST | `/me/pairing` | solo web: nuovo codice di associazione + QR; con `{"hours": 12\|24\|48\|72}` restituisce invece un link di associazione |
+| DELETE | `/me/pairing/{id}` | solo web: annulla un codice o un link in sospeso |
+
+**Utenti, liste ed elementi**
+
+| Metodo | Percorso | Note |
+|---|---|---|
+| GET | `/users` | elenco per la condivisione (admin e utenti che possono condividere) |
+| GET | `/users/{id}/avatar` | `image/jpeg`, con `ETag` |
+| GET | `/changes?since={rev}` | long poll (fino a 25 s) → `{rev}` quando qualcosa cambia |
+| GET/POST | `/lists` | liste visibili all'utente / `{name,color,visibleTo?}` |
+| GET/PUT/DELETE | `/lists/{id}` | una lista con i suoi elementi / `{name?,color?,visibleTo?}` / elimina |
+| PUT | `/lists/{id}/favorite` | `{favorite}` |
+| POST | `/lists/{id}/items` | `{kind:"check"\|"note",text}` |
+| PUT/DELETE | `/lists/{id}/items/{itemId}` | `{text?,done?}` / elimina |
+| POST | `/lists/{id}/order` | `{itemIds}` |
+| POST | `/lists/{id}/clear-done` | rimuove gli elementi completati |
+
+**Amministrazione** (admin)
+
+| Metodo | Percorso | Note |
+|---|---|---|
+| GET/POST | `/admin/users` | elenco / crea `{username,password,displayName?,color?,isAdmin?,active?,canCreate?,canShare?,canDeleteOthers?,mustChangePassword?,mfaRequired?}` |
+| PUT/DELETE | `/admin/users/{id}` | stessi campi, tutti facoltativi / elimina |
+| PUT/DELETE | `/admin/users/{id}/avatar` | come `/me/avatar` |
+| GET | `/admin/users/{id}/access` | sessioni, dispositivi e codici in sospeso di un utente |
+| DELETE | `/admin/users/{id}/sessions/{sid}` | chiude una sessione |
+| PUT/DELETE | `/admin/users/{id}/devices/{did}` | rinomina / revoca un dispositivo |
+| POST | `/admin/users/{id}/pairing` | solo web: codice o link (`hours`) per un altro utente |
+| DELETE | `/admin/users/{id}/pairing/{pid}` | solo web: lo annulla |
+| POST | `/admin/users/{id}/mfa/reset` | solo web: rimuove la verifica in due passaggi di un utente |
+| GET/PUT | `/admin/settings` | `{publicUrl,repoUrl,mfaRequired}` (PUT solo web) |
+| GET | `/admin/system` | solo web: versioni, chiavi, stato dell'helper di aggiornamento, log |
+| POST | `/admin/update/check`, `/admin/update/upload`, `/admin/update/install` | solo web: controllo / caricamento di un pacchetto / `{source,password,code}` |
+| POST | `/admin/backup/export`, `/admin/backup/import` | solo web: `{password,code,archivePassword}` / multipart (stessi campi + `file`) |
 
 ## Licenza
 

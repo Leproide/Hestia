@@ -154,33 +154,70 @@ The code was cross-reviewed by GPT‑6.2 Astra and Claude Opus 5.5 (November 202
 
 ## API overview
 
-Everything is under `/api`. Apps send `Authorization: Bearer hsd_…`; the web UI uses the session cookie and `X-Hestia: 1` on writes. Errors: `{"error":"code"}`.
+Everything is under `/api`. Apps send `Authorization: Bearer hsd_…`; the web UI uses the session cookie and `X-Hestia: 1` on writes. Bodies are JSON; errors are `{"error":"code"}`. *Web only* routes refuse device credentials; *admin* routes need an administrator. `GET /lists` and `GET /lists/{id}` send an `ETag` and answer `304` to `If-None-Match`.
+
+**Session and pairing**
 
 | Method | Path | Notes |
 |---|---|---|
+| GET | `/health` | no auth: `{"status":"ok"}` (the version only to local callers) |
 | POST | `/login` | web only: `{username,password,web:true}` → cookie, or `{mfaRequired,ticket}` |
 | POST | `/login/mfa` | `{ticket,code}` (TOTP or recovery code) → cookie |
 | POST | `/pair` | `{code,name,platform}` → `{token,deviceId,user}` |
 | POST | `/logout` | web: ends the session; app: unpairs the device |
-| GET/PUT | `/me` | current user (+ `mfaSetupRequired`, `client`) / `{displayName?,color?}` |
+| GET | `/version` | `{version}` of the server; the Android app uses it for its updates |
+
+**Current user**
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/me` | current user (+ `mfaSetupRequired`, `client`) |
+| PUT | `/me` | `{displayName?,color?}` |
 | POST | `/me/password` | `{current,new}` |
-| GET | `/me/mfa` | status |
-| POST | `/me/mfa/setup`, `/me/mfa/enable` | start enrolment (QR, key) / `{code}` → recovery codes |
-| POST | `/me/mfa/disable`, `/me/mfa/recovery` | `{password,code}` |
-| GET | `/me/access` | sessions and devices |
-| DELETE | `/me/sessions/{id}` · POST `/me/sessions/revoke-others` | revoke |
-| PUT/DELETE | `/me/devices/{id}` | rename / revoke |
-| POST | `/me/pairing` | new pairing code + QR (web only); `{"hours": 12\|24\|48\|72}` returns a pairing link instead |
-| DELETE | `/me/pairing/{id}` | cancel a pending code or link (web only) |
-| POST | `/admin/users/{id}/pairing` | admin: code or link (`hours`) for another user (web only) |
-| DELETE | `/admin/users/{id}/pairing/{pid}` | admin: cancel it |
-| GET/PUT | `/admin/settings` | `{publicUrl,repoUrl,mfaRequired}` |
-| GET | `/admin/users/{id}/access` | sessions and devices of a user; DELETE `/sessions/{sid}`, PUT/DELETE `/devices/{did}` |
-| POST | `/admin/users/{id}/mfa/reset` | remove a user's second factor |
-| GET | `/admin/system` | versions, keys, helper status, log |
-| POST | `/admin/update/check`, `/admin/update/upload`, `/admin/update/install` | check / upload a package / `{source,password,code}` |
-| POST | `/admin/backup/export`, `/admin/backup/import` | `{password,code,archivePassword}` / multipart (same fields + `file`) |
-| | users, lists, items, avatars, changes | unchanged from 1.x (see the source of `internal/api`) |
+| PUT/DELETE | `/me/avatar` | body `image/jpeg` (max 512 KB, 16 to 1024 px) / remove |
+| POST | `/me/list-order` | `{listIds}`: order of the lists for this user |
+| GET | `/me/mfa` | second factor status |
+| POST | `/me/mfa/setup`, `/me/mfa/enable` | web only: start enrolment (QR, key) / `{code}` → recovery codes |
+| POST | `/me/mfa/disable`, `/me/mfa/recovery` | web only: `{password,code}` |
+| GET | `/me/access` | sessions, devices and pending pairing codes |
+| DELETE | `/me/sessions/{id}` | web only: end a browser session |
+| POST | `/me/sessions/revoke-others` | web only: end every other browser session |
+| PUT/DELETE | `/me/devices/{id}` | `{name}` rename / revoke a paired app |
+| POST | `/me/pairing` | web only: new pairing code + QR; `{"hours": 12\|24\|48\|72}` returns a pairing link instead |
+| DELETE | `/me/pairing/{id}` | web only: cancel a pending code or link |
+
+**Users, lists and items**
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/users` | directory for sharing (admins and users allowed to share) |
+| GET | `/users/{id}/avatar` | `image/jpeg`, with `ETag` |
+| GET | `/changes?since={rev}` | long poll (up to 25 s) → `{rev}` when something changed |
+| GET/POST | `/lists` | lists visible to the user / `{name,color,visibleTo?}` |
+| GET/PUT/DELETE | `/lists/{id}` | one list with its items / `{name?,color?,visibleTo?}` / delete |
+| PUT | `/lists/{id}/favorite` | `{favorite}` |
+| POST | `/lists/{id}/items` | `{kind:"check"\|"note",text}` |
+| PUT/DELETE | `/lists/{id}/items/{itemId}` | `{text?,done?}` / delete |
+| POST | `/lists/{id}/order` | `{itemIds}` |
+| POST | `/lists/{id}/clear-done` | remove the completed items |
+
+**Administration** (admin)
+
+| Method | Path | Notes |
+|---|---|---|
+| GET/POST | `/admin/users` | list / create `{username,password,displayName?,color?,isAdmin?,active?,canCreate?,canShare?,canDeleteOthers?,mustChangePassword?,mfaRequired?}` |
+| PUT/DELETE | `/admin/users/{id}` | same fields, all optional / delete |
+| PUT/DELETE | `/admin/users/{id}/avatar` | as `/me/avatar` |
+| GET | `/admin/users/{id}/access` | sessions, devices and pending codes of a user |
+| DELETE | `/admin/users/{id}/sessions/{sid}` | end a session |
+| PUT/DELETE | `/admin/users/{id}/devices/{did}` | rename / revoke a device |
+| POST | `/admin/users/{id}/pairing` | web only: code or link (`hours`) for another user |
+| DELETE | `/admin/users/{id}/pairing/{pid}` | web only: cancel it |
+| POST | `/admin/users/{id}/mfa/reset` | web only: remove a user's second factor |
+| GET/PUT | `/admin/settings` | `{publicUrl,repoUrl,mfaRequired}` (PUT web only) |
+| GET | `/admin/system` | web only: versions, keys, update helper status, log |
+| POST | `/admin/update/check`, `/admin/update/upload`, `/admin/update/install` | web only: check / upload a package / `{source,password,code}` |
+| POST | `/admin/backup/export`, `/admin/backup/import` | web only: `{password,code,archivePassword}` / multipart (same fields + `file`) |
 
 ## License
 

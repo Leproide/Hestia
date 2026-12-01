@@ -5,6 +5,7 @@ Author: https://github.com/Leproide — License: GPL-3.0
 ## 2.0.8
 
 - Android: the app follows its server for updates. On every opening it asks the paired server its version (new authenticated endpoint `GET /api/version`) and, if the server is newer, offers the APK of that same version from the GitHub release. Opening the app no longer queries the GitHub API, so there is no rate limit and no 10-minute reuse window; phones are never updated ahead of the server. Servers older than 2.0.8 keep the previous behaviour (latest GitHub release).
+- Web: after an update the *System* page no longer offers to install the version that is already running (the last check was compared with the previous version).
 
 ## 2.0.7
 

@@ -75,6 +75,12 @@ func (o *Ops) Status() map[string]any {
 	if st.State == "" {
 		st.State = "idle"
 	}
+	// "newer" was computed by the last check against the version installed
+	// at that time: after an update it would still offer the release that
+	// is now running. Compare with the running version instead.
+	if av := st.Available; av != nil && av.Version != "" {
+		av.Newer = version.Compare(av.Version, version.Version) > 0
+	}
 	out := map[string]any{"installed": version.Version, "schema": store.SchemaVersion, "status": st}
 	if keys, err := release.LoadTrusted(o.P.UpdatePub()); err == nil {
 		ids := []string{}

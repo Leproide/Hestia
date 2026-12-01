@@ -805,6 +805,9 @@ func (w *Worker) Transact(t Txn) error {
 	os.Remove(w.P.Journal())
 	w.pruneBackups()
 	w.status.Installed = t.To
+	if av := w.status.Available; av != nil && av.Version != "" {
+		av.Newer = version.Compare(av.Version, t.To) > 0
+	}
 	w.Logf("%s completed (%s -> %s)", t.Action, t.From, t.To)
 	w.finish("done", "")
 	return nil
