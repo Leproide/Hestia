@@ -431,8 +431,35 @@ class AppState(private val prefs: Prefs) {
     suspend fun toggle(listId: String, itemId: String, done: Boolean) =
         applyList(call(showBusy = false) { it.setDone(listId, itemId, done) })
 
-    suspend fun editItem(listId: String, itemId: String, text: String) =
-        applyList(call { it.editItem(listId, itemId, text) })
+    /** A text edit refused because the item changed meanwhile. */
+    data class TextConflict(val listId: String, val itemId: String, val mine: String, val current: String)
+
+    var textConflict by mutableStateOf<TextConflict?>(null)
+
+    /**
+     * Saves a new text for an item; [expected] is the text the user saw. On
+     * a conflict nothing is saved: [textConflict] keeps the draft and the
+     * current text so the screen can let the user choose.
+     */
+    suspend fun editItem(listId: String, itemId: String, text: String, expected: String) {
+        var current: String? = null
+        val l = call {
+            try {
+                it.editItem(listId, itemId, text, expected)
+            } catch (e: ApiException) {
+                if (e.code != "item_text_conflict" || e.detail == null) throw e
+                current = e.detail.optString("currentText")
+                null
+            }
+        }
+        val cur = current
+        if (cur != null) {
+            textConflict = TextConflict(listId, itemId, text, cur)
+            refreshDetail(listId)
+        } else {
+            applyList(l)
+        }
+    }
 
     suspend fun deleteItem(listId: String, itemId: String) =
         applyList(call(showBusy = false) { it.deleteItem(listId, itemId) })

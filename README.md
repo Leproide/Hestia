@@ -109,7 +109,7 @@ Build on Windows: `.\scripts\build-android.ps1 -DebugBuild`. Toolchain: AGP 9.5.
 ## Backup, restore and migration
 
 - *System → Backup and migration → Export*: one file `hestia-backup-<date>-v<version>.hbk`, encrypted with a password you choose (AES-256-GCM, PBKDF2-SHA256 600,000 iterations). It contains users, permissions, lists, photos, settings, second factors (with the master key) and paired apps; not the domain/TLS/nginx integration of the machine.
-- *Import*: decrypted, authenticated to the last byte and validated (structure and invariants such as "at least one active administrator") before anything is replaced; then backup, replace, migrate, restart, automatic rollback on failure.
+- *Import*: decrypted, authenticated to the last byte and validated (structure and invariants such as "at least one active administrator") before anything is replaced; then backup, replace, migrate, restart, automatic rollback on failure. Browser sessions and pending pairing codes in the archive are not restored (everyone signs in again on the web; paired apps keep working), so anything revoked after the export stays revoked.
 - New server: answer the installer's question 3 with the backup file (or `--restore backup.hbk`). CLI: `hestia-server export --out FILE`, `hestia-server import --archive FILE [--force]` (service stopped; existing data is kept in a root-only copy and restored automatically if the import fails).
 
 ## Recovery
@@ -147,7 +147,11 @@ Servers installed from a release use the repository it was built from (`--repo` 
 
 ## Audit
 
-The code was cross-reviewed by GPT‑6.2 Astra and Claude Opus 5.5 (November 2026, version 2.0.1). The findings were fixed and are covered by regression tests. This is a code review, not a security certification.
+The code was cross-reviewed by GPT‑6.2 Astra and Claude Opus 5.5 (November 2026, version 2.0.1). The findings were fixed and are covered by regression tests.
+
+Three further security reviews by GPT followed in December 2026, on versions 2.0.9 and 2.0.10 (installer and package verification, update rollback and boot recovery, backup retention, import and restore, pairing and account recovery, Android updates, release pipeline). Every confirmed finding was fixed in 2.0.10 and 2.0.11 and is covered by regression tests; the details are in the [changelog](CHANGELOG.md).
+
+These are code reviews, not a security certification.
 
 ## Configuration
 
@@ -198,7 +202,7 @@ Everything is under `/api`. Apps send `Authorization: Bearer hsd_…`; the web U
 | GET/PUT/DELETE | `/lists/{id}` | one list with its items / `{name?,color?,visibleTo?}` / delete |
 | PUT | `/lists/{id}/favorite` | `{favorite}` |
 | POST | `/lists/{id}/items` | `{kind:"check"\|"note",text}` |
-| PUT/DELETE | `/lists/{id}/items/{itemId}` | `{text?,done?}` / delete |
+| PUT/DELETE | `/lists/{id}/items/{itemId}` | `{text?,expectedText?,done?}` / delete. With `expectedText` (the text shown when the editor opened) a text change made meanwhile by someone else is refused with `409 item_text_conflict` and `currentText`, nothing applied; saving the text already stored succeeds. Without it (older clients) the text is overwritten, with no protection |
 | POST | `/lists/{id}/order` | `{itemIds}` |
 | POST | `/lists/{id}/clear-done` | remove the completed items |
 

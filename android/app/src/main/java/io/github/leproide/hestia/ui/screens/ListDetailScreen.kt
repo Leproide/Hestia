@@ -24,6 +24,8 @@ package io.github.leproide.hestia.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -100,6 +102,10 @@ fun ListDetailScreen(state: AppState, id: String) {
     val list = state.detail?.takeIf { it.summary.id == id }
     var confirmDelete by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Item?>(null) }
+    // Text shown in the editor and text it is compared with on save
+    // (different from the item's after a conflict: the user's draft and the
+    // version they have now seen).
+    var editDraft by remember { mutableStateOf<Pair<String, String>?>(null) }
     val listState = rememberLazyListState()
     val reorder = remember(id) { ReorderState(listState) }
     val haptic = LocalHapticFeedback.current
@@ -238,11 +244,35 @@ fun ListDetailScreen(state: AppState, id: String) {
         )
     }
     editing?.let { item ->
+        val (initial, expected) = editDraft ?: (item.text to item.text)
         EditItemDialog(
             item = item,
-            onSave = { text -> editing = null; scope.launch { state.editItem(id, item.id, text) } },
-            onDelete = { editing = null; scope.launch { state.deleteItem(id, item.id) } },
-            onDismiss = { editing = null },
+            initial = initial,
+            onSave = { text ->
+                editing = null; editDraft = null
+                scope.launch { state.editItem(id, item.id, text, expected) }
+            },
+            onDelete = { editing = null; editDraft = null; scope.launch { state.deleteItem(id, item.id) } },
+            onDismiss = { editing = null; editDraft = null },
+        )
+    }
+    state.textConflict?.takeIf { it.listId == id }?.let { cf ->
+        TextConflictDialog(
+            mine = cf.mine,
+            current = cf.current,
+            onKeepCurrent = { state.textConflict = null },
+            onEditMine = {
+                state.textConflict = null
+                val item = list?.items?.firstOrNull { it.id == cf.itemId }
+                if (item != null) {
+                    editDraft = cf.mine to cf.current
+                    editing = item
+                }
+            },
+            onSaveMine = {
+                state.textConflict = null
+                scope.launch { state.editItem(id, cf.itemId, cf.mine, cf.current) }
+            },
         )
     }
 }
@@ -348,8 +378,8 @@ private fun AddBar(state: AppState, listId: String, enabled: Boolean) {
 }
 
 @Composable
-private fun EditItemDialog(item: Item, onSave: (String) -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
-    var text by remember(item.id) { mutableStateOf(item.text) }
+private fun EditItemDialog(item: Item, initial: String, onSave: (String) -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
+    var text by remember(item.id, initial) { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.edit_item)) },
@@ -369,6 +399,44 @@ private fun EditItemDialog(item: Item, onSave: (String) -> Unit, onDelete: () ->
                     Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
                 }
                 TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+            }
+        },
+    )
+}
+
+/**
+ * The item changed while the user was editing it and nothing was saved:
+ * both versions are shown and the user decides (the draft is kept).
+ */
+@Composable
+private fun TextConflictDialog(
+    mine: String,
+    current: String,
+    onKeepCurrent: () -> Unit,
+    onEditMine: () -> Unit,
+    onSaveMine: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onKeepCurrent,
+        title = { Text(stringResource(R.string.conflict_title)) },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                Text(stringResource(R.string.conflict_text), style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.size(12.dp))
+                Text(stringResource(R.string.conflict_current), style = MaterialTheme.typography.labelLarge)
+                Text(current, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.size(12.dp))
+                Text(stringResource(R.string.conflict_mine), style = MaterialTheme.typography.labelLarge)
+                Text(mine, style = MaterialTheme.typography.bodyMedium)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onSaveMine) { Text(stringResource(R.string.conflict_save_mine)) }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onEditMine) { Text(stringResource(R.string.conflict_edit_mine)) }
+                TextButton(onClick = onKeepCurrent) { Text(stringResource(R.string.conflict_keep)) }
             }
         },
     )

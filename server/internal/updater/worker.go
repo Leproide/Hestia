@@ -982,8 +982,12 @@ const PreImportPrefix = "pre-import-"
 // pruneBackups keeps the newest KeepBackups of each family separately:
 // update/restore snapshots (named by time) and pre-import copies, so a
 // series of imports can never push out the snapshot of the last update.
-func (w *Worker) pruneBackups() {
-	ents, _ := os.ReadDir(w.P.BackupDir())
+func (w *Worker) pruneBackups() { PruneBackups(w.P) }
+
+// PruneBackups applies the retention to p's backup directory (also used by
+// the console import after a successful run).
+func PruneBackups(p system.Paths) {
+	ents, _ := os.ReadDir(p.BackupDir())
 	fam := map[bool][]string{}
 	for _, e := range ents {
 		n := e.Name()
@@ -995,7 +999,7 @@ func (w *Worker) pruneBackups() {
 	for _, names := range fam {
 		sort.Strings(names) // names start with the UTC time
 		for len(names) > KeepBackups {
-			os.Remove(filepath.Join(w.P.BackupDir(), names[0]))
+			os.Remove(filepath.Join(p.BackupDir(), names[0]))
 			names = names[1:]
 		}
 	}

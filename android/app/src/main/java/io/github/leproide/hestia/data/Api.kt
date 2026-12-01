@@ -29,7 +29,8 @@ import java.net.URL
 import java.net.URLEncoder
 
 /** Error returned by the server ({"error":"code"}) or raised locally. */
-class ApiException(val code: String, val status: Int) : Exception(code)
+/** [detail] is the JSON error body, when the server sent one. */
+class ApiException(val code: String, val status: Int, val detail: JSONObject? = null) : Exception(code)
 
 /** Result of a GET that supports ETag revalidation. */
 sealed class Fetch<out T> {
@@ -111,12 +112,12 @@ class Api(baseUrl: String, private val token: String?) {
                 buf.toByteArray()
             } ?: ByteArray(0)
             if (status >= 400) {
-                val code = try {
-                    JSONObject(String(bytes, Charsets.UTF_8)).optString("error", "http_$status")
+                val body = try {
+                    JSONObject(String(bytes, Charsets.UTF_8))
                 } catch (_: Exception) {
-                    "http_$status"
+                    null
                 }
-                throw ApiException(code, status)
+                throw ApiException(body?.optString("error", "http_$status") ?: "http_$status", status, body)
             }
             if (status in 300..399 && status != 304) throw ApiException("unexpected_redirect", status)
             return RawResponse(status, bytes, conn.getHeaderField("ETag"))
@@ -230,9 +231,14 @@ class Api(baseUrl: String, private val token: String?) {
         ListFull.from(obj("PUT", "/api/lists/${seg(listId)}/items/${seg(itemId)}",
             JSONObject().put("done", done)))
 
-    fun editItem(listId: String, itemId: String, text: String): ListFull =
+    /**
+     * [expected] is the text shown when the editor opened: if someone changed
+     * it meanwhile the server answers 409 item_text_conflict (with
+     * "currentText") and saves nothing.
+     */
+    fun editItem(listId: String, itemId: String, text: String, expected: String): ListFull =
         ListFull.from(obj("PUT", "/api/lists/${seg(listId)}/items/${seg(itemId)}",
-            JSONObject().put("text", text)))
+            JSONObject().put("text", text).put("expectedText", expected)))
 
     fun deleteItem(listId: String, itemId: String): ListFull =
         ListFull.from(obj("DELETE", "/api/lists/${seg(listId)}/items/${seg(itemId)}"))

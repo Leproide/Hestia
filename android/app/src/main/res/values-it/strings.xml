@@ -49,6 +49,13 @@
     <string name="delete_list">Elimina lista</string>
     <string name="delete_list_confirm">Eliminare \"%1$s\"? L\'operazione non è reversibile.</string>
     <string name="delete">Elimina</string>
+    <string name="conflict_title">Modificata nel frattempo</string>
+    <string name="conflict_text">Qualcuno ha modificato questa voce mentre la stavi modificando. Il tuo testo non è stato salvato: scegli come proseguire.</string>
+    <string name="conflict_current">Versione attuale</string>
+    <string name="conflict_mine">La tua versione</string>
+    <string name="conflict_keep">Tieni l\'attuale</string>
+    <string name="conflict_edit_mine">Modifica la mia</string>
+    <string name="conflict_save_mine">Salva la mia</string>
     <string name="edit_item">Modifica elemento</string>
     <string name="admin_badge">Admin</string>
     <string name="users">Utenti</string>

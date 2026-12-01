@@ -30,7 +30,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -59,7 +58,6 @@ const (
 )
 
 var (
-	usernameRe  = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,31}$`)
 	validColors = map[string]bool{"blue": true, "orange": true, "yellow": true,
 		"green": true, "purple": true, "red": true, "teal": true, "gray": true}
 )
@@ -532,10 +530,7 @@ func cleanText(s string, maxRunes int, multiline bool) (string, bool) {
 	return s, true
 }
 
-func normUsername(s string) (string, bool) {
-	s = strings.ToLower(strings.TrimSpace(s))
-	return s, usernameRe.MatchString(s)
-}
+func normUsername(s string) (string, bool) { return store.NormUsername(s) }
 
 func validID(s string) bool {
 	if len(s) != 32 {

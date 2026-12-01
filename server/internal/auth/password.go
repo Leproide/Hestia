@@ -108,7 +108,9 @@ func parseHash(encoded string) (iter int, salt, want []byte, ok bool) {
 	}
 	salt, err1 := base64.RawStdEncoding.DecodeString(parts[2])
 	want, err2 := base64.RawStdEncoding.DecodeString(parts[3])
-	if err1 != nil || err2 != nil || len(want) == 0 || len(want) > 64 {
+	// Sizes the generator has always used (salt 16, key 32): a shorter
+	// verifier in a tampered or inconsistent file would weaken the check.
+	if err1 != nil || err2 != nil || len(salt) < saltLen || len(salt) > 64 || len(want) < keyLen || len(want) > 64 {
 		return 0, nil, nil, false
 	}
 	return iter, salt, want, true

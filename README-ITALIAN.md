@@ -109,7 +109,7 @@ Compilazione su Windows: `.\scripts\build-android.ps1 -DebugBuild`. Toolchain: A
 ## Backup, ripristino e migrazione
 
 - *Sistema → Backup e migrazione → Esporta*: un file `hestia-backup-<data>-v<versione>.hbk`, cifrato con una password a tua scelta (AES-256-GCM, PBKDF2-SHA256 a 600.000 iterazioni). Contiene utenti, permessi, liste, foto, impostazioni, secondi fattori (con la master key) e app associate; non l'integrazione della macchina (dominio, TLS, nginx).
-- *Importa*: l'archivio viene decifrato, autenticato fino all'ultimo byte e validato (struttura e invarianti, ad esempio "almeno un amministratore attivo") prima di sostituire qualsiasi cosa; poi backup, sostituzione, migrazione, riavvio e rollback automatico in caso di errore.
+- *Importa*: l'archivio viene decifrato, autenticato fino all'ultimo byte e validato (struttura e invarianti, ad esempio "almeno un amministratore attivo") prima di sostituire qualsiasi cosa; poi backup, sostituzione, migrazione, riavvio e rollback automatico in caso di errore. Le sessioni del browser e i codici di associazione in sospeso presenti nell'archivio non vengono ripristinati (sul web si rientra con le credenziali; le app associate continuano a funzionare), così ciò che è stato revocato dopo l'esportazione resta revocato.
 - Server nuovo: alla domanda 3 dell'installer indica il file di backup (oppure `--restore backup.hbk`). Da riga di comando: `hestia-server export --out FILE`, `hestia-server import --archive FILE [--force]` (servizio fermo; i dati esistenti restano in una copia leggibile solo da root e tornano automaticamente se l'import fallisce).
 
 ## Ripristino
@@ -147,7 +147,11 @@ I server installati da un rilascio usano come sorgente predefinita degli aggiorn
 
 ## Audit
 
-Il codice è stato sottoposto a revisione incrociata da GPT‑6.2 Astra e Claude Opus 5.5 (novembre 2026, versione 2.0.1). I rilievi sono stati corretti e coperti da test di regressione. È una revisione del codice, non una certificazione di sicurezza.
+Il codice è stato sottoposto a revisione incrociata da GPT‑6.2 Astra e Claude Opus 5.5 (novembre 2026, versione 2.0.1). I rilievi sono stati corretti e coperti da test di regressione.
+
+A dicembre 2026 sono seguite tre ulteriori revisioni di sicurezza da parte di GPT, sulle versioni 2.0.9 e 2.0.10 (installer e verifica dei pacchetti, rollback degli aggiornamenti e ripristino al boot, conservazione dei backup, import e ripristino, associazione e recupero degli account, aggiornamenti Android, pipeline di rilascio). Ogni rilievo confermato è stato corretto nelle versioni 2.0.10 e 2.0.11 ed è coperto da test di regressione; i dettagli sono nel [changelog](CHANGELOG.md).
+
+Sono revisioni del codice, non una certificazione di sicurezza.
 
 ## Configurazione
 
@@ -198,7 +202,7 @@ Tutte le rotte sono sotto `/api`. Le app inviano `Authorization: Bearer hsd_…`
 | GET/PUT/DELETE | `/lists/{id}` | una lista con i suoi elementi / `{name?,color?,visibleTo?}` / elimina |
 | PUT | `/lists/{id}/favorite` | `{favorite}` |
 | POST | `/lists/{id}/items` | `{kind:"check"\|"note",text}` |
-| PUT/DELETE | `/lists/{id}/items/{itemId}` | `{text?,done?}` / elimina |
+| PUT/DELETE | `/lists/{id}/items/{itemId}` | `{text?,expectedText?,done?}` / elimina. Con `expectedText` (il testo mostrato all'apertura dell'editor) una modifica fatta nel frattempo da altri viene rifiutata con `409 item_text_conflict` e `currentText`, senza applicare nulla; salvare il testo già presente riesce. Senza (client vecchi) il testo viene sovrascritto, senza protezione |
 | POST | `/lists/{id}/order` | `{itemIds}` |
 | POST | `/lists/{id}/clear-done` | rimuove gli elementi completati |
 

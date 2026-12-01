@@ -2,6 +2,21 @@
 
 Author: https://github.com/Leproide — License: GPL-3.0
 
+## 2.0.11
+
+Third security review fixes.
+
+- Console `import --force`: a rollback now stages the copy inside the data directory (same filesystem even when `/var/lib/hestia` is its own volume), moves the current files aside instead of deleting them, and puts them back if any step fails.
+- Import (web and console): browser sessions and pending pairing codes in the archive are not restored, also for archives made by older versions, so a session or an invite revoked after the export cannot come back. Paired apps are kept.
+- Import: refused before anything is replaced if the state is larger than the service can save, if a username is not in the form the login accepts (including names that would collide once normalised), or if a password hash uses a salt or key shorter than the generator's.
+- Login: password hashes with a salt shorter than 16 bytes or a key shorter than 32 bytes are refused (only reachable with a tampered data file).
+- Console import: the pre-import copies are pruned to the newest five after a successful import, like the web updater does.
+- One username rule shared by the web API, the console commands and the import check.
+
+Concurrent edits.
+
+- Editing an item's text is protected against concurrent changes. The web UI and the Android app keep the text shown when the editor opened and send it as `expectedText`; if someone changed the item meanwhile nothing is saved, and both versions are shown with the choice to keep the current one, edit the draft again or save it anyway. Saving the text that is already stored succeeds; ticking a checkbox stays independent. Clients that do not send `expectedText` (apps older than 2.0.11) still overwrite, without this protection.
+
 ## 2.0.10
 
 Security review fixes.

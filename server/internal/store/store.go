@@ -32,6 +32,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -521,6 +523,31 @@ func (d *Data) UserByID(id string) *User {
 		if u.ID == id {
 			return u
 		}
+	}
+	return nil
+}
+
+// usernameRe is the only accepted form of a username (lower case, as the
+// login normalises it before an exact match).
+var usernameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,31}$`)
+
+// NormUsername lower-cases and trims s and reports whether the result is a
+// valid username. Shared by the API, the console commands and the import
+// check, so a stored name is always one the login can reach.
+func NormUsername(s string) (string, bool) {
+	s = strings.ToLower(strings.TrimSpace(s))
+	return s, usernameRe.MatchString(s)
+}
+
+// CheckWritable reports whether d can be saved: the serialized state must
+// fit MaxDataBytes (with room for the colours the service assigns at start).
+func CheckWritable(d *Data) error {
+	raw, err := json.Marshal(d)
+	if err != nil {
+		return err
+	}
+	if len(raw)+16*len(d.Users) > MaxDataBytes {
+		return fmt.Errorf("%w: %d bytes, the limit is %d", ErrTooLarge, len(raw), MaxDataBytes)
 	}
 	return nil
 }

@@ -239,7 +239,7 @@
     pairQrHint: 'Scan it now with the app from another screen.',
     pairLinkHint: 'A link that opens the app with server and code filled in: useful on this same phone, or to send to yourself. Valid once; until it is used or expires, whoever has it can pair a phone to your account.',
     pairNext: 'Continue', pairLinkTitle: 'Pairing link', pairLinkText: 'Open it on the phone with the Hestia app installed. It works once.',
-    pairLinkUntil: 'Valid until {0}', share: 'Share', pairedBy: 'by {0}', invites: 'Pending pairing codes', inviteQr: 'QR code', inviteLink: 'Link',
+    pairLinkUntil: 'Valid until {0}', share: 'Share', pairedBy: 'by {0}', conflictTitle: 'Changed meanwhile', conflictText: 'Someone changed this item while you were editing it. Your text was not saved: choose how to go on.', conflictCurrent: 'Current version', conflictMine: 'Your version', conflictKeep: 'Keep current', conflictEdit: 'Edit mine', conflictUseMine: 'Save mine', invites: 'Pending pairing codes', inviteQr: 'QR code', inviteLink: 'Link',
     inviteUntil: 'until {0}', cancelInvite: 'Cancel', pairFor: 'Pair an app for {0}',
     pairLinkHintFor: 'A link that opens the app with server and code filled in, to send to {0}. Valid once; until it is used or expires, whoever has it can pair a phone to {0}\'s account.',
     deviceName: 'Device name', system: 'System', serverSettings: 'Server settings',
@@ -289,7 +289,7 @@
     pairQrHint: 'Da inquadrare subito con l\'app, da un altro schermo.',
     pairLinkHint: 'Un link che apre l\'app con server e codice già compilati: utile su questo stesso telefono o da mandare a te stesso. Vale una volta; finché non viene usato o non scade, chi lo ha può associare un telefono al tuo account.',
     pairNext: 'Continua', pairLinkTitle: 'Link di associazione', pairLinkText: 'Aprilo sul telefono con l\'app Hestia installata. Funziona una volta sola.',
-    pairLinkUntil: 'Valido fino al {0}', share: 'Condividi', pairedBy: 'da {0}', invites: 'Codici di associazione in sospeso', inviteQr: 'QR code', inviteLink: 'Link',
+    pairLinkUntil: 'Valido fino al {0}', share: 'Condividi', pairedBy: 'da {0}', conflictTitle: 'Modificata nel frattempo', conflictText: 'Qualcuno ha modificato questa voce mentre la stavi modificando. Il tuo testo non è stato salvato: scegli come proseguire.', conflictCurrent: 'Versione attuale', conflictMine: 'La tua versione', conflictKeep: 'Tieni l\'attuale', conflictEdit: 'Modifica la mia', conflictUseMine: 'Salva la mia', invites: 'Codici di associazione in sospeso', inviteQr: 'QR code', inviteLink: 'Link',
     inviteUntil: 'fino al {0}', cancelInvite: 'Annulla', pairFor: 'Associa un\'app per {0}',
     pairLinkHintFor: 'Un link che apre l\'app con server e codice già compilati, da mandare a {0}. Vale una volta; finché non viene usato o non scade, chi lo ha può associare un telefono all\'account di {0}.',
     deviceName: 'Nome dispositivo', system: 'Sistema', serverSettings: 'Impostazioni del server',
@@ -416,7 +416,7 @@
 
   // ----------------------------------------------------------------- API --
   class ApiError extends Error {
-    constructor(code, status) { super(code); this.code = code; this.status = status; }
+    constructor(code, status, body = null) { super(code); this.code = code; this.status = status; this.body = body; }
   }
 
   /** JSON API call. body: object (JSON) or Blob (sent as image/jpeg). */
@@ -434,8 +434,9 @@
     const text = await res.text();
     if (!res.ok) {
       let code = `http_${res.status}`;
-      try { code = JSON.parse(text).error || code; } catch { /* not JSON */ }
-      throw new ApiError(code, res.status);
+      let body = null;
+      try { body = JSON.parse(text); code = body.error || code; } catch { /* not JSON */ }
+      throw new ApiError(code, res.status, body);
     }
     return { data: text ? JSON.parse(text) : null, text };
   }
@@ -870,10 +871,15 @@
         iconBtn('edit', t('editItem'), () => editItem(x)),
         dragHandle());
     }
-    function editItem(x) {
+    // draft / expected: reopening after a conflict keeps the user's text and
+    // compares against the text they have now seen.
+    function editItem(x, draft = null, expected = null) {
       const multi = x.kind === 'note';
       const f = multi ? el('textarea', { rows: '5', maxlength: '4000' }) : el('input', { type: 'text', maxlength: '1000' });
-      f.value = x.text;
+      f.value = draft ?? x.text;
+      // The text shown when the editor opened: the server refuses the save
+      // (item_text_conflict) if someone changed it in the meantime.
+      const original = expected ?? x.text;
       const dlg = dialog(t('editItem'), [f], [
         el('button', { type: 'button', class: 'btn danger', text: t('delete'), onclick: () => { dlg.close(); guard(async () => {
           const r = await api('DELETE', `/api/lists/${encodeURIComponent(id)}/items/${encodeURIComponent(x.id)}`);
@@ -884,13 +890,36 @@
           const text = f.value.trim();
           if (!text) return;
           dlg.close();
-          guard(async () => {
-            const r = await api('PUT', `/api/lists/${encodeURIComponent(id)}/items/${encodeURIComponent(x.id)}`, { text });
-            S.detail = r.data; paint();
-          });
+          saveText(x, text, original);
         } }),
       ]);
       f.focus();
+    }
+    function saveText(x, text, expected) {
+      guard(async () => {
+        try {
+          const r = await api('PUT', `/api/lists/${encodeURIComponent(id)}/items/${encodeURIComponent(x.id)}`, { text, expectedText: expected });
+          S.detail = r.data; paint();
+        } catch (e) {
+          if (!(e instanceof ApiError) || e.code !== 'item_text_conflict' || !e.body) throw e;
+          textConflict(x, text, String(e.body.currentText ?? ''));
+        }
+      });
+    }
+    // Someone changed the text while this user was editing it: nothing was
+    // saved. Show both versions and let the user decide; the draft is kept.
+    function textConflict(x, mine, current) {
+      guard(async () => { if (await loadDetail(id)) paint(); });
+      const box = (label, text) => el('div', { class: 'stack', style: { gap: '4px' } },
+        el('b', { class: 'small', text: label }), el('pre', { class: 'conflict-text', text }));
+      const d = dialog(t('conflictTitle'), [
+        el('p', { class: 'muted small', text: t('conflictText') }),
+        box(t('conflictCurrent'), current), box(t('conflictMine'), mine),
+      ], [
+        el('button', { type: 'button', class: 'btn secondary', text: t('conflictKeep'), onclick: () => d.close() }),
+        el('button', { type: 'button', class: 'btn secondary', text: t('conflictEdit'), onclick: () => { d.close(); editItem(x, mine, current); } }),
+        el('button', { type: 'button', class: 'btn', text: t('conflictUseMine'), onclick: () => { d.close(); saveText(x, mine, current); } }),
+      ]);
     }
 
     shell('lists', head, meta, box, addForm);

@@ -299,7 +299,7 @@ dialog .qr { width: 240px; height: 240px; display: block; margin: 0 auto; }
 .kv .mono { word-break: break-all; }
 .warn { margin: 0; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); font-size: .9rem; }
 .codes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 16px; }
-pre.log, pre.notes { margin: 0; max-height: 320px; overflow: auto; padding: 12px; border-radius: 10px; background: var(--surface-2, rgba(127,127,127,.12)); font-size: .8rem; white-space: pre-wrap; word-break: break-word; }
+pre.log, pre.notes, pre.conflict-text { margin: 0; max-height: 320px; overflow: auto; padding: 12px; border-radius: 10px; background: var(--surface-2, rgba(127,127,127,.12)); font-size: .8rem; white-space: pre-wrap; word-break: break-word; }
 details summary { cursor: pointer; color: var(--muted); padding: 4px 0; }
 hr { border: 0; border-top: 1px solid var(--border, rgba(127,127,127,.25)); margin: 8px 0; width: 100%; }
 /* Invite page (/pair) */
@@ -309,3 +309,5 @@ hr { border: 0; border-top: 1px solid var(--border, rgba(127,127,127,.25)); marg
 .invite > * { min-width: 0; }
 .invite .mono { font-size: 15px; }
 .dlg .chips { flex-wrap: wrap; }
+pre.conflict-text { max-height: 160px; font-size: .9rem; }
+pre.conflict-text { font-family: inherit; }

@@ -20,6 +20,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"sort"
 	"time"
@@ -411,12 +412,30 @@ func (s *Server) handleAddItem(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, out)
 }
 
+// errTextConflict: the item text changed since the client opened its
+// editor (see handlePatchItem).
+var errTextConflict = errors.New("item_text_conflict")
+
+// handlePatchItem changes the text and/or the done flag of an item.
+//
+// Concurrent text edits: a client sends expectedText, the text it showed
+// when the editor opened. If the stored text is already the new text the
+// edit is a success (two identical saves); if it differs from expectedText
+// the whole request is refused with 409 item_text_conflict and the current
+// text, nothing applied. Requests that only change "done" are independent.
+// expectedText is optional for compatibility: clients that do not send it
+// (older apps) overwrite without this protection.
 func (s *Server) handlePatchItem(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Text *string `json:"text"`
-		Done *bool   `json:"done"`
+		Text         *string `json:"text"`
+		ExpectedText *string `json:"expectedText"`
+		Done         *bool   `json:"done"`
 	}
 	if !decode(w, r, &in) {
+		return
+	}
+	if in.ExpectedText != nil && (in.Text == nil || len(*in.ExpectedText) > 4*maxNoteRunes) {
+		writeErr(w, http.StatusBadRequest, "invalid_text")
 		return
 	}
 	itemID := r.PathValue("itemId")
@@ -426,6 +445,7 @@ func (s *Server) handlePatchItem(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.now()
 	var out listFull
+	var current string // the stored text, for a conflict answer
 	err := s.withList(r, func(d *store.Data, l *store.List, me *store.User) error {
 		var it *store.Item
 		for _, x := range l.Items {
@@ -437,6 +457,9 @@ func (s *Server) handlePatchItem(w http.ResponseWriter, r *http.Request) {
 		if it == nil {
 			return fail(http.StatusNotFound, "not_found")
 		}
+		// Everything is checked before anything is changed: a refused
+		// request leaves the item exactly as it was.
+		newText, setText := "", false
 		if in.Text != nil {
 			limit, multi := maxItemRunes, false
 			if it.Kind == "note" {
@@ -446,23 +469,43 @@ func (s *Server) handlePatchItem(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return fail(http.StatusBadRequest, "invalid_text")
 			}
-			it.Text = t
-		}
-		if in.Done != nil {
-			if it.Kind != "check" {
-				return fail(http.StatusBadRequest, "not_a_checkbox")
+			switch {
+			case t == it.Text:
+				// Already the requested text (e.g. the same save twice).
+			case in.ExpectedText != nil && *in.ExpectedText != it.Text:
+				current = it.Text
+				return errTextConflict
+			default:
+				newText, setText = t, true
 			}
+		}
+		if in.Done != nil && it.Kind != "check" {
+			return fail(http.StatusBadRequest, "not_a_checkbox")
+		}
+		changed := false
+		if setText {
+			it.Text = newText
+			changed = true
+		}
+		if in.Done != nil { // as before: the last one who ticks it is recorded
 			it.Done = *in.Done
 			it.DoneBy = ""
 			if it.Done {
 				it.DoneBy = me.ID
 			}
+			changed = true
 		}
-		it.UpdatedAt = now
-		l.Touch(now)
+		if changed {
+			it.UpdatedAt = now
+			l.Touch(now)
+		}
 		out = full(d, l, me)
 		return nil
 	})
+	if errors.Is(err, errTextConflict) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "item_text_conflict", "currentText": current})
+		return
+	}
 	if err != nil {
 		writeFail(w, err)
 		return

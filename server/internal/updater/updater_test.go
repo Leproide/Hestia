@@ -623,11 +623,11 @@ func TestValidateStagedDecodes(t *testing.T) {
 	if err := ValidateStaged(dir); err == nil {
 		t.Fatal("data without an administrator accepted")
 	}
-	os.WriteFile(filepath.Join(dir, "data.json"), []byte(`{"schema":2,"users":[{"id":"0123456789abcdef0123456789abcdef","username":"a","passHash":"`+validHash+`","isAdmin":true,"active":true}],"lists":[{"id":"fedcba9876543210fedcba9876543210","ownerId":"ffffffffffffffffffffffffffffffff","items":[]}]}`), 0o600)
+	os.WriteFile(filepath.Join(dir, "data.json"), []byte(`{"schema":2,"users":[{"id":"0123456789abcdef0123456789abcdef","username":"admin","passHash":"`+validHash+`","isAdmin":true,"active":true}],"lists":[{"id":"fedcba9876543210fedcba9876543210","ownerId":"ffffffffffffffffffffffffffffffff","items":[]}]}`), 0o600)
 	if err := ValidateStaged(dir); err == nil {
 		t.Fatal("orphan list accepted")
 	}
-	os.WriteFile(filepath.Join(dir, "data.json"), []byte(`{"schema":2,"users":[{"id":"0123456789abcdef0123456789abcdef","username":"a","passHash":"`+validHash+`","isAdmin":true,"active":true}]}`), 0o600)
+	os.WriteFile(filepath.Join(dir, "data.json"), []byte(`{"schema":2,"users":[{"id":"0123456789abcdef0123456789abcdef","username":"admin","passHash":"`+validHash+`","isAdmin":true,"active":true}]}`), 0o600)
 	if err := ValidateStaged(dir); err != nil {
 		t.Fatal(err)
 	}
@@ -910,7 +910,7 @@ func TestValidateStagedMasterKeyMatchesData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data := `{"schema":2,"users":[{"id":"` + id + `","username":"a","passHash":"` + validHash + `","isAdmin":true,"active":true,` +
+	data := `{"schema":2,"users":[{"id":"` + id + `","username":"admin","passHash":"` + validHash + `","isAdmin":true,"active":true,` +
 		`"mfa":{"enabled":true,"secretEnc":"` + enc + `"}}]}`
 	os.WriteFile(filepath.Join(dir, "data.json"), []byte(data), 0o600)
 	os.WriteFile(filepath.Join(dir, "master.key"), good, 0o600)
@@ -985,7 +985,7 @@ func TestValidateStagedRejectsUnreadablePasswordHash(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "master.key"), bytes.Repeat([]byte{1}, 32), 0o600)
 	for _, h := range []string{"x", "pbkdf2-sha256$1$c2FsdA$a2V5", "bcrypt$whatever"} {
-		os.WriteFile(filepath.Join(dir, "data.json"), []byte(`{"schema":2,"users":[{"id":"0123456789abcdef0123456789abcdef","username":"a","passHash":"`+h+`","isAdmin":true,"active":true}]}`), 0o600)
+		os.WriteFile(filepath.Join(dir, "data.json"), []byte(`{"schema":2,"users":[{"id":"0123456789abcdef0123456789abcdef","username":"admin","passHash":"`+h+`","isAdmin":true,"active":true}]}`), 0o600)
 		if err := ValidateStaged(dir); err == nil {
 			t.Fatalf("hash %q accepted", h)
 		}
@@ -1015,5 +1015,60 @@ func TestPruneBackupsPerFamily(t *testing.T) {
 	}
 	if a, b := BackupName(base, "x"), BackupName(base, "x"); a == b {
 		t.Fatal("two backups in the same instant share a name")
+	}
+}
+
+// Usernames must be in the form the login reaches; the state must fit what
+// the store can write.
+func TestValidateStagedLoginInvariants(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "master.key"), bytes.Repeat([]byte{1}, 32), 0o600)
+	user := func(id, name string) string {
+		return `{"id":"` + id + `","username":"` + name + `","passHash":"` + validHash + `","isAdmin":true,"active":true}`
+	}
+	write := func(users ...string) {
+		os.WriteFile(filepath.Join(dir, "data.json"), []byte(`{"schema":2,"users":[`+strings.Join(users, ",")+`]}`), 0o600)
+	}
+	write(user("0123456789abcdef0123456789abcdef", "mauro"))
+	if err := ValidateStaged(dir); err != nil {
+		t.Fatalf("valid data refused: %v", err)
+	}
+	for _, name := range []string{"Mauro", " mauro", "m", "mau ro", "-mauro"} {
+		write(user("0123456789abcdef0123456789abcdef", name))
+		if err := ValidateStaged(dir); err == nil {
+			t.Fatalf("username %q accepted", name)
+		}
+	}
+	// Two names that normalise alike: "Mauro" is refused already, so the
+	// stored set can never hold both.
+	write(user("0123456789abcdef0123456789abcdef", "mauro"), user("fedcba9876543210fedcba9876543210", "MAURO"))
+	if err := ValidateStaged(dir); err == nil {
+		t.Fatal("colliding usernames accepted")
+	}
+	// Bigger than the store can write (but a valid document).
+	big := strings.Repeat("x", store.MaxDataBytes)
+	os.WriteFile(filepath.Join(dir, "data.json"), []byte(`{"schema":2,"users":[`+user("0123456789abcdef0123456789abcdef", "mauro")+`],"lists":[{"id":"fedcba9876543210fedcba9876543210","ownerId":"0123456789abcdef0123456789abcdef","name":"`+big+`","items":[]}]}`), 0o600)
+	if err := ValidateStaged(dir); err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("state larger than the store limit accepted: %v", err)
+	}
+}
+
+// Sessions and pending pairing codes in an archive are not restored; other
+// fields are copied exactly.
+func TestApplyImportDropsTransientCredentials(t *testing.T) {
+	p := system.Paths{Root: t.TempDir()}
+	os.MkdirAll(p.DataDir(), 0o700)
+	staged := t.TempDir()
+	os.WriteFile(filepath.Join(staged, "master.key"), bytes.Repeat([]byte{1}, 32), 0o600)
+	os.WriteFile(filepath.Join(staged, "data.json"), []byte(`{"schema":2,"revision":9007199254740993,"users":[],"sessions":[{"id":"s"}],"pairingCodes":[{"digest":"c"}]}`), 0o600)
+	if err := ApplyImportFiles(p, staged); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(p.DataFile())
+	if strings.Contains(string(raw), "sessions") || strings.Contains(string(raw), "pairingCodes") {
+		t.Fatalf("transient credentials kept: %s", raw)
+	}
+	if !strings.Contains(string(raw), "9007199254740993") {
+		t.Fatalf("other fields changed: %s", raw)
 	}
 }

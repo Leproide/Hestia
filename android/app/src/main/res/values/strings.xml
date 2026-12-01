@@ -50,6 +50,13 @@
     <string name="delete_list">Delete list</string>
     <string name="delete_list_confirm">Delete \"%1$s\"? This cannot be undone.</string>
     <string name="delete">Delete</string>
+    <string name="conflict_title">Changed meanwhile</string>
+    <string name="conflict_text">Someone changed this item while you were editing it. Your text was not saved: choose how to go on.</string>
+    <string name="conflict_current">Current version</string>
+    <string name="conflict_mine">Your version</string>
+    <string name="conflict_keep">Keep current</string>
+    <string name="conflict_edit_mine">Edit mine</string>
+    <string name="conflict_save_mine">Save mine</string>
     <string name="edit_item">Edit item</string>
     <string name="admin_badge">Admin</string>
     <string name="users">Users</string>

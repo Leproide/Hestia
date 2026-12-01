@@ -649,3 +649,121 @@ func TestWebUIServed(t *testing.T) {
 		}
 	}
 }
+
+// Concurrent edits of an item's text: two editors on the same note, a text
+// edit racing a tick, two identical saves, and old clients without
+// expectedText.
+func TestItemTextConflict(t *testing.T) {
+	c, _ := setup(t)
+	admin, _ := c.login("admin", "admin-password-1")
+	_, l, _, _ := c.do("POST", "/api/lists", admin, map[string]any{"name": "Casa"}, nil)
+	lid := l["id"].(string)
+	add := func(kind, text string) string {
+		_, out, _, _ := c.do("POST", "/api/lists/"+lid+"/items", admin, map[string]string{"kind": kind, "text": text}, nil)
+		items := out["items"].([]any)
+		for _, it := range items {
+			if m := it.(map[string]any); m["text"] == text {
+				return m["id"].(string)
+			}
+		}
+		t.Fatal("item not added")
+		return ""
+	}
+	textOf := func(out map[string]any, id string) (string, bool) {
+		for _, it := range out["items"].([]any) {
+			if m := it.(map[string]any); m["id"] == id {
+				return m["text"].(string), m["done"] == true
+			}
+		}
+		return "", false
+	}
+	note := add("note", "latte\nuova")
+	path := "/api/lists/" + lid + "/items/" + note
+
+	// Two editors open the note with the same text; A saves first.
+	code, out, _, _ := c.do("PUT", path, admin, map[string]any{"text": "latte\nuova\npane", "expectedText": "latte\nuova"}, nil)
+	if code != 200 {
+		t.Fatalf("first editor: %d %v", code, out)
+	}
+	// B still has the old text: refused, current text returned, nothing applied.
+	code, out, _, _ = c.do("PUT", path, admin, map[string]any{"text": "latte\nuova\nburro", "expectedText": "latte\nuova"}, nil)
+	if code != 409 || out["error"] != "item_text_conflict" || out["currentText"] != "latte\nuova\npane" {
+		t.Fatalf("second editor: %d %v", code, out)
+	}
+	_, cur, _, _ := c.do("GET", "/api/lists/"+lid, admin, nil, nil)
+	if txt, _ := textOf(cur, note); txt != "latte\nuova\npane" {
+		t.Fatalf("conflicting save applied: %q", txt)
+	}
+	// B chooses to keep its version knowing the current one.
+	if code, _, _, _ := c.do("PUT", path, admin, map[string]any{"text": "latte\nuova\nburro", "expectedText": "latte\nuova\npane"}, nil); code != 200 {
+		t.Fatalf("overwrite after seeing the conflict: %d", code)
+	}
+
+	// Two identical saves: the second one finds the text already there.
+	if code, _, _, _ := c.do("PUT", path, admin, map[string]any{"text": "uova", "expectedText": "latte\nuova\nburro"}, nil); code != 200 {
+		t.Fatal("first identical save")
+	}
+	if code, out, _, _ := c.do("PUT", path, admin, map[string]any{"text": "uova", "expectedText": "latte\nuova\nburro"}, nil); code != 200 {
+		t.Fatalf("second identical save refused: %d %v", code, out)
+	}
+
+	// Text edit and tick at the same time on a checkbox: independent.
+	chk := add("check", "pane")
+	cpath := "/api/lists/" + lid + "/items/" + chk
+	if code, _, _, _ := c.do("PUT", cpath, admin, map[string]any{"done": true}, nil); code != 200 {
+		t.Fatal("tick")
+	}
+	code, out, _, _ = c.do("PUT", cpath, admin, map[string]any{"text": "pane integrale", "expectedText": "pane"}, nil)
+	if txt, done := textOf(out, chk); code != 200 || txt != "pane integrale" || !done {
+		t.Fatalf("text after a tick: %d %q done=%v", code, txt, done)
+	}
+	// A refused text edit does not apply the tick sent with it either.
+	code, _, _, _ = c.do("PUT", cpath, admin, map[string]any{"text": "pane nero", "expectedText": "pane", "done": false}, nil)
+	_, cur, _, _ = c.do("GET", "/api/lists/"+lid, admin, nil, nil)
+	if txt, done := textOf(cur, chk); code != 409 || txt != "pane integrale" || !done {
+		t.Fatalf("partially applied conflicting request: %d %q done=%v", code, txt, done)
+	}
+
+	// Old clients (no expectedText) still overwrite: no protection for them.
+	if code, _, _, _ := c.do("PUT", cpath, admin, map[string]any{"text": "pane bianco"}, nil); code != 200 {
+		t.Fatal("old client edit refused")
+	}
+	// expectedText alone is not a change.
+	if code, _, _, _ := c.do("PUT", cpath, admin, map[string]any{"expectedText": "x"}, nil); code != 400 {
+		t.Fatal("expectedText without text accepted")
+	}
+}
+
+// Two editors saving different texts at the same moment from the same
+// starting text: exactly one wins, the other gets the conflict.
+func TestItemTextConflictSimultaneous(t *testing.T) {
+	c, _ := setup(t)
+	admin, _ := c.login("admin", "admin-password-1")
+	_, l, _, _ := c.do("POST", "/api/lists", admin, map[string]any{"name": "Casa"}, nil)
+	lid := l["id"].(string)
+	_, out, _, _ := c.do("POST", "/api/lists/"+lid+"/items", admin, map[string]string{"kind": "note", "text": "base"}, nil)
+	id := out["items"].([]any)[0].(map[string]any)["id"].(string)
+	url := c.srv.URL + "/api/lists/" + lid + "/items/" + id
+	cookie := strings.TrimPrefix(admin, "cookie:")
+	codes := make(chan int, 2)
+	for _, txt := range []string{"versione A", "versione B"} {
+		go func(txt string) {
+			body, _ := json.Marshal(map[string]string{"text": txt, "expectedText": "base"})
+			req, _ := http.NewRequest("PUT", url, bytes.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("X-Hestia", "1")
+			req.Header.Set("Cookie", SessionCookie+"="+cookie)
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				codes <- 0
+				return
+			}
+			res.Body.Close()
+			codes <- res.StatusCode
+		}(txt)
+	}
+	a, b := <-codes, <-codes
+	if !((a == 200 && b == 409) || (a == 409 && b == 200)) {
+		t.Fatalf("simultaneous saves: %d and %d, want one 200 and one 409", a, b)
+	}
+}

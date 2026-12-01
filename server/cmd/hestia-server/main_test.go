@@ -21,8 +21,13 @@ package main
 
 import (
 	"bufio"
+	"errors"
+	"github.com/Leproide/Hestia/server/internal/archive"
+	"github.com/Leproide/Hestia/server/internal/auth"
+	"github.com/Leproide/Hestia/server/internal/updater"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -104,7 +109,7 @@ func TestRestoreDataDirRefusesDamagedCopy(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(p.DataDir(), "spool")); err != nil {
 		t.Fatal("spool removed")
 	}
-	if ents, _ := filepath.Glob(filepath.Join(filepath.Dir(p.DataDir()), ".hestia-restore-*")); len(ents) != 0 {
+	if ents, _ := filepath.Glob(filepath.Join(p.DataDir(), ".restore-*")); len(ents) != 0 {
 		t.Fatalf("staging left behind: %v", ents)
 	}
 }
@@ -137,4 +142,117 @@ func TestCLIResetPasswordDropsPairingCodes(t *testing.T) {
 			t.Fatal("paired device removed")
 		}
 	})
+}
+
+// Staging happens inside the data directory (same filesystem when it is a
+// separate volume) and a failure while putting files in place gives the
+// previous files back.
+func TestRestoreDataDirStagesInsideAndUndoes(t *testing.T) {
+	p := system.Paths{Root: t.TempDir()}
+	os.MkdirAll(filepath.Join(p.DataDir(), "spool"), 0o700)
+	os.WriteFile(p.DataFile(), []byte("old"), 0o600)
+	os.MkdirAll(filepath.Join(p.DataDir(), "avatars"), 0o700)
+	bk, err := backupDataDir(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(p.DataFile(), []byte("imported"), 0o600)
+	os.WriteFile(filepath.Join(p.DataDir(), "extra"), []byte("x"), 0o600)
+	if err := restoreDataDir(p, bk); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(p.DataFile()); string(b) != "old" {
+		t.Fatalf("not restored: %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(p.DataDir(), "extra")); err == nil {
+		t.Fatal("file added by the import survived the restore")
+	}
+	// Nothing was ever written next to the data directory.
+	ents, _ := os.ReadDir(filepath.Dir(p.DataDir()))
+	for _, e := range ents {
+		if e.Name() != filepath.Base(p.DataDir()) && e.Name() != "hestia-updater" {
+			t.Fatalf("staging outside the data directory: %s", e.Name())
+		}
+	}
+	// Undo: the second rename that puts a restored file in place fails;
+	// the files of the moment must come back.
+	os.WriteFile(p.DataFile(), []byte("imported-2"), 0o600)
+	placing := 0
+	rename = func(from, to string) error {
+		if strings.Contains(from, ".restore-new-") {
+			if placing++; placing == 2 {
+				return errors.New("simulated failure")
+			}
+		}
+		return os.Rename(from, to)
+	}
+	defer func() { rename = os.Rename }()
+	if err := restoreDataDir(p, bk); err == nil {
+		t.Fatal("failed restore reported success")
+	}
+	if b, _ := os.ReadFile(p.DataFile()); string(b) != "imported-2" {
+		t.Fatalf("current files not given back after a failed restore: %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(p.DataDir(), "spool")); err != nil {
+		t.Fatal("spool lost")
+	}
+	if ents, _ := filepath.Glob(filepath.Join(p.DataDir(), ".restore-*")); len(ents) != 0 {
+		t.Fatalf("working directories left: %v", ents)
+	}
+}
+
+// The public import command: browser sessions and pending pairing codes in
+// the archive are not restored (revoked after the export = stay revoked),
+// and the pre-import copies are pruned to KeepBackups.
+func TestCLIImportDropsTransientCredentialsAndPrunes(t *testing.T) {
+	if _, _, err := system.LookupUser(system.ServiceUser); err != nil {
+		t.Skip("service account not present on this machine")
+	}
+	root := t.TempDir()
+	t.Setenv("HESTIA_TEST_ROOT", root)
+	p := system.DefaultPaths()
+	os.MkdirAll(p.DataDir(), 0o700)
+	os.MkdirAll(p.BackupDir(), 0o700)
+	hash, _ := auth.HashPassword("a-test-password-1")
+	uid := "0123456789abcdef0123456789abcdef"
+	mk := func(extra string) []byte {
+		return []byte(`{"schema":` + strconv.Itoa(store.SchemaVersion) + `,"users":[{"id":"` + uid + `","username":"mauro","passHash":"` + hash + `","isAdmin":true,"active":true,"color":"blue"}]` + extra + `}`)
+	}
+	os.WriteFile(p.DataFile(), mk(""), 0o600)
+	os.WriteFile(filepath.Join(p.DataDir(), "master.key"), make([]byte, 32), 0o600)
+	old := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for i := 0; i < updater.KeepBackups+3; i++ {
+		os.WriteFile(filepath.Join(p.BackupDir(), updater.PreImportPrefix+updater.BackupName(old.Add(time.Duration(i)*time.Hour), "data")), nil, 0o600)
+	}
+	exp := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
+	data := mk(`,"sessions":[{"id":"s1","digest":"d1","userId":"` + uid + `","createdAt":"2026-12-01T10:00:00Z","expiresAt":"` + exp + `"}],` +
+		`"pairingCodes":[{"digest":"c1","userId":"` + uid + `","createdAt":"2026-12-01T10:00:00Z","expiresAt":"` + exp + `","link":true}]`)
+	arch := filepath.Join(t.TempDir(), "b.hbk")
+	f, _ := os.Create(arch)
+	err := archive.Write(f, "archive-password-1", archive.Header{App: "2.0.10", Schema: store.SchemaVersion, Created: time.Now()},
+		[]archive.File{{Name: "data.json", Data: data}, {Name: "master.key", Data: make([]byte, 32)}})
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := stdin
+	stdin = bufio.NewReader(strings.NewReader("archive-password-1\n"))
+	defer func() { stdin = prev }()
+	if err := cmdImport([]string{"--archive", arch, "--force"}); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(p.DataFile())
+	if strings.Contains(string(raw), `"d1"`) || strings.Contains(string(raw), `"c1"`) {
+		t.Fatalf("revocable credentials restored by the import: %s", raw)
+	}
+	n := 0
+	ents, _ := os.ReadDir(p.BackupDir())
+	for _, e := range ents {
+		if strings.HasPrefix(e.Name(), updater.PreImportPrefix) {
+			n++
+		}
+	}
+	if n != updater.KeepBackups {
+		t.Fatalf("%d pre-import copies kept, want %d", n, updater.KeepBackups)
+	}
 }

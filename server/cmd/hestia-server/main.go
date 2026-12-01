@@ -401,16 +401,11 @@ func cmdSetup(args []string) error {
 	return nil
 }
 
+// normUser applies the same username rule as the API and the import check.
 func normUser(s string) (string, bool) {
-	n := strings.ToLower(strings.TrimSpace(s))
-	if len(n) < 2 || len(n) > 32 {
+	n, ok := store.NormUsername(s)
+	if !ok {
 		return "", false
-	}
-	for i, r := range n {
-		ok := (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || (i > 0 && (r == '.' || r == '_' || r == '-'))
-		if !ok {
-			return "", false
-		}
 	}
 	return n, true
 }
@@ -708,6 +703,9 @@ func cmdImport(args []string) error {
 	if err != nil {
 		return restore(fmt.Errorf("cannot give the data to %s: %w", system.ServiceUser, err))
 	}
+	// Same retention as the web updater: the newest copies of each family
+	// are kept (this run's copy is the newest one).
+	updater.PruneBackups(p)
 	fmt.Printf("restored archive from %s (Hestia %s, schema %d -> %d)\n", h.Created.Format("2006-01-02 15:04"), h.App, h.Schema, store.SchemaVersion)
 	return nil
 }
@@ -725,7 +723,7 @@ func backupDataDir(p system.Paths) (string, error) {
 		return "", err
 	}
 	var stderr strings.Builder
-	cmd := exec.Command("tar", "-czf", "-", "-C", p.DataDir(), "--exclude=./spool", "--exclude=./data.json.lock", ".")
+	cmd := exec.Command("tar", "-czf", "-", "-C", p.DataDir(), "--exclude=./spool", "--exclude=./data.json.lock", "--exclude=./.restore-*", ".")
 	cmd.Stdout, cmd.Stderr = out, &stderr
 	err = cmd.Run()
 	if cerr := out.Sync(); err == nil {
@@ -754,15 +752,21 @@ func checkTarGz(path string) error {
 	return nil
 }
 
+// rename is os.Rename (replaced in tests to simulate a failure).
+var rename = os.Rename
+
 // restoreDataDir puts a backupDataDir archive back. The archive is checked
-// and extracted into a staging directory next to the data first; the
-// current content is replaced only once the extraction succeeded (renames
-// within the same filesystem).
+// and extracted into a staging directory INSIDE the data directory (same
+// filesystem even when /var/lib/hestia is its own volume, so every rename
+// below is atomic). The current files are first moved aside, also inside
+// the data directory, and put back if any step fails; they are deleted only
+// once the restored files are all in place.
 func restoreDataDir(p system.Paths, bk string) error {
 	if err := checkTarGz(bk); err != nil {
 		return fmt.Errorf("backup %s unreadable, current files left as they are: %w", bk, err)
 	}
-	stage, err := os.MkdirTemp(filepath.Dir(p.DataDir()), ".hestia-restore-")
+	dir := p.DataDir()
+	stage, err := os.MkdirTemp(dir, ".restore-new-")
 	if err != nil {
 		return err
 	}
@@ -770,31 +774,62 @@ func restoreDataDir(p system.Paths, bk string) error {
 	if out, err := exec.Command("tar", "-xzf", bk, "-C", stage).CombinedOutput(); err != nil {
 		return fmt.Errorf("extracting %s failed, current files left as they are: %v %s", bk, err, out)
 	}
-	keep := func(name string) bool { return name == "spool" || name == "data.json.lock" }
+	aside, err := os.MkdirTemp(dir, ".restore-old-")
+	if err != nil {
+		return err
+	}
+	// Never moved or replaced: the service's spool, the lock held by the
+	// caller, and this function's own working directories.
+	keep := func(name string) bool {
+		return name == "spool" || name == "data.json.lock" || name == filepath.Base(stage) || name == filepath.Base(aside)
+	}
 	staged, err := os.ReadDir(stage)
 	if err != nil {
+		os.Remove(aside)
 		return err
 	}
-	ents, err := os.ReadDir(p.DataDir())
+	ents, err := os.ReadDir(dir)
 	if err != nil {
+		os.Remove(aside)
 		return err
 	}
-	for _, e := range ents {
-		if !keep(e.Name()) {
-			if err := os.RemoveAll(filepath.Join(p.DataDir(), e.Name())); err != nil {
-				return err
+	var moved []string  // current entries moved aside
+	var placed []string // restored entries put in place
+	undo := func(cause error) error {
+		for _, n := range placed {
+			os.RemoveAll(filepath.Join(dir, n))
+		}
+		var bad []string
+		for _, n := range moved {
+			if err := rename(filepath.Join(aside, n), filepath.Join(dir, n)); err != nil {
+				bad = append(bad, n)
 			}
 		}
+		if len(bad) > 0 {
+			return fmt.Errorf("%v; the previous files %v are still in %s", cause, bad, aside)
+		}
+		os.RemoveAll(aside)
+		return fmt.Errorf("%v; current files left as they were", cause)
 	}
-	for _, e := range staged {
-		if keep(e.Name()) {
+	for _, e := range ents {
+		if keep(e.Name()) || strings.HasPrefix(e.Name(), ".restore-") {
 			continue
 		}
-		if err := os.Rename(filepath.Join(stage, e.Name()), filepath.Join(p.DataDir(), e.Name())); err != nil {
-			return err
+		if err := rename(filepath.Join(dir, e.Name()), filepath.Join(aside, e.Name())); err != nil {
+			return undo(err)
 		}
+		moved = append(moved, e.Name())
 	}
-	return nil
+	for _, e := range staged {
+		if e.Name() == "spool" || e.Name() == "data.json.lock" {
+			continue
+		}
+		if err := rename(filepath.Join(stage, e.Name()), filepath.Join(dir, e.Name())); err != nil {
+			return undo(err)
+		}
+		placed = append(placed, e.Name())
+	}
+	return os.RemoveAll(aside)
 }
 
 // ---- system integration (root) ----

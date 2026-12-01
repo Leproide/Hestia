@@ -20,6 +20,7 @@
 package updater
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -98,12 +99,23 @@ func ValidateStaged(dir string) error {
 	if err := d.Validate(); err != nil {
 		return fmt.Errorf("data rejected: %w", err)
 	}
-	// Every password hash must be one the login can read: otherwise a
-	// restored account (possibly the only administrator) could not sign in.
+	// Every account must be reachable by the login: a canonical username
+	// (the login lower-cases before an exact match, so two names that
+	// normalise alike would also collide) and a password hash it can verify.
 	for _, u := range d.Users {
-		if u != nil && !auth.ValidHash(u.PassHash) {
+		if u == nil {
+			continue
+		}
+		if n, ok := store.NormUsername(u.Username); !ok || n != u.Username {
+			return fmt.Errorf("username %q is not in a form the login accepts", u.Username)
+		}
+		if !auth.ValidHash(u.PassHash) {
 			return fmt.Errorf("the password of %q is stored in a format this version cannot verify", u.Username)
 		}
+	}
+	// The service must be able to save this state on its first change.
+	if err := store.CheckWritable(&d); err != nil {
+		return fmt.Errorf("data too large for this version: %w", err)
 	}
 	// The master key must be the one that encrypted this data: otherwise the
 	// second factor of every enrolled user would stop working after the
@@ -156,6 +168,23 @@ func copyTree(src, dst string) error {
 	})
 }
 
+// dropTransientCredentials removes browser sessions and pending pairing
+// codes from an archive's data: something revoked after the export (a
+// stolen session, a leaked invite) must not come back with a restore. This
+// also covers archives made by older versions. Paired apps are kept, as
+// is every other field (numbers are copied exactly).
+func dropTransientCredentials(raw []byte) ([]byte, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var doc map[string]json.RawMessage
+	if err := dec.Decode(&doc); err != nil {
+		return nil, fmt.Errorf("data: %w", err)
+	}
+	delete(doc, "sessions")
+	delete(doc, "pairingCodes")
+	return json.Marshal(doc)
+}
+
 // ApplyImportFiles replaces the data directory content (except the spool)
 // with a validated staged archive and applies the whitelisted config.
 func ApplyImportFiles(p system.Paths, staged string) error {
@@ -177,6 +206,11 @@ func ApplyImportFiles(p system.Paths, staged string) error {
 		b, err := os.ReadFile(filepath.Join(staged, name))
 		if err != nil {
 			return err
+		}
+		if name == "data.json" {
+			if b, err = dropTransientCredentials(b); err != nil {
+				return err
+			}
 		}
 		if err := system.WriteFileAtomic(filepath.Join(p.DataDir(), name), b, 0o600); err != nil {
 			return err
