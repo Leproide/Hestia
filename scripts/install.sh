@@ -324,6 +324,11 @@ if (( ${#need[@]} )); then
     DEBIAN_FRONTEND=noninteractive apt-get update -q
     DEBIAN_FRONTEND=noninteractive apt-get install -y -q "${need[@]}"
   else
+    # RHEL, Rocky, Alma: certbot is in EPEL (Fedora has it in its own repos).
+    if [[ " ${need[*]} " == *" certbot "* ]] && ! dnf -q list --available certbot >/dev/null 2>&1; then
+      info "$(L "certbot is provided by EPEL on this system: enabling it" "su questo sistema certbot è in EPEL: lo abilito")"
+      dnf install -y -q epel-release || die "$(L "cannot enable EPEL: enable it (or install certbot) and run the installer again" "impossibile abilitare EPEL: abilitalo (o installa certbot) e rilancia l'installer")"
+    fi
     dnf install -y -q "${need[@]}"
   fi
 else
@@ -333,6 +338,29 @@ fi
 # adds its own site file and rate-limit snippet).
 if ! systemctl is-active --quiet nginx; then
   systemctl enable --now nginx
+fi
+# Fedora/RHEL: SELinux blocks nginx from connecting to a local service
+# unless httpd_can_network_connect is on (the standard reverse-proxy setting).
+if [[ -z "$ROOT" ]] && command -v getenforce >/dev/null && [[ "$(getenforce 2>/dev/null)" == Enforcing ]]; then
+  if [[ "$(getsebool httpd_can_network_connect 2>/dev/null | awk '{print $NF}')" != on ]]; then
+    info "$(L "SELinux: allowing nginx to reach the local Hestia service (httpd_can_network_connect)" "SELinux: consento a nginx di raggiungere il servizio Hestia locale (httpd_can_network_connect)")"
+    setsebool -P httpd_can_network_connect 1 || die "setsebool httpd_can_network_connect failed"
+  fi
+fi
+# firewalld (default on Fedora/RHEL): ports 80 and 443 must be open for the
+# certificate and the web UI. Only adds services, never removes rules.
+if [[ -z "$ROOT" ]] && systemctl is-active --quiet firewalld 2>/dev/null; then
+  fw=()
+  for svc in http https; do firewall-cmd --query-service="$svc" >/dev/null 2>&1 || fw+=("$svc"); done
+  if (( ${#fw[@]} )); then
+    if confirm "$(L "firewalld blocks ${fw[*]}: open them (permanently, default zone)?" "firewalld blocca ${fw[*]}: li apro (in modo permanente, zona predefinita)?")" y; then
+      for svc in "${fw[@]}"; do firewall-cmd -q --permanent --add-service="$svc"; done
+      firewall-cmd -q --reload
+      info "firewalld: ${fw[*]} $(L "open" "aperti")"
+    else
+      warn "$(L "${fw[*]} still closed in firewalld: the certificate and the web UI will not be reachable" "${fw[*]} ancora chiusi in firewalld: certificato e interfaccia web non saranno raggiungibili")"
+    fi
+  fi
 fi
 port="${LISTEN##*:}"
 if [[ -z "$ROOT" ]] && ss -ltnH "sport = :$port" 2>/dev/null | grep -q . && ! systemctl is-active --quiet hestia.service; then

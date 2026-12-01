@@ -2,6 +2,10 @@
 
 Author: https://github.com/Leproide — License: GPL-3.0
 
+## 2.0.5
+
+- Installer on Fedora/RHEL: with SELinux enforcing it enables `httpd_can_network_connect` (otherwise nginx cannot reach the local service and answers 502); if firewalld is running it offers to open http/https (needed for Let's Encrypt and the web UI); on RHEL/Rocky/Alma it enables EPEL when certbot is not available.
+
 ## 2.0.4
 
 - Android: fixed a crash when scanning the pairing QR code in release builds (R8 full mode removed internal classes of the Google code scanner, which ships no keep rules; see googlesamples/mlkit#1018). Release builds keep readable class names in crash reports.
