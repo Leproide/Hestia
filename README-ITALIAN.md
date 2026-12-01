@@ -62,6 +62,22 @@ openssl pkeyutl -verify -pubin -inkey hv/pub.pem -rawin -in hv/manifest.json -si
 ```
 </details>
 
+## Associare l'app
+
+Il telefono non riceve mai una password: viene associato una volta con un codice monouso e ottiene una credenziale propria, revocabile in qualsiasi momento. In *Impostazioni → Sessioni e dispositivi → Associa un'app* scegli come:
+
+- **QR code (10 minuti)**: compare a schermo e lo inquadri con l'app (*Scansiona QR code*). Ideale quando il web è aperto su un computer.
+- **Link (12, 24, 48 o 72 ore)**: un link come `https://tuo-server/pair#v=1&c=…` da aprire sul telefono o da mandarti. La pagina apre l'app con server e codice già compilati e devi solo confermare. Utile quando web e app sono sullo stesso telefono, dove un QR a schermo non si può inquadrare. Se l'app non è installata, la pagina porta al download.
+- **A mano**: nell'app, *Inserisci server e codice a mano* con l'indirizzo del server e il codice mostrati nella finestra.
+
+L'amministratore può fare lo stesso per un altro utente da *Utenti → (utente) → Sessioni e dispositivi → Associa un'app per …*, per esempio per configurare il telefono di un familiare. Il telefono viene associato all'account di quell'utente, con i suoi permessi, e compare nella sua lista.
+
+Ogni codice vale una volta. Codici e link in sospeso sono elencati in *Codici di associazione in sospeso* e si possono annullare. Nel link il codice sta dopo il `#`: il browser non manda mai quella parte al server, quindi non finisce nei log del web server. Finché non viene usato o non scade, chi ha il link può associare un telefono a quell'account: mandalo solo alla persona a cui è destinato.
+
+| Scegli QR code o link | Il link da aprire o inviare | Aperto sul telefono |
+|---|---|---|
+| ![Finestra di associazione: QR code per 10 minuti o link valido 12, 24, 48 o 72 ore](docs/screenshots/it/pairing-choose.png) | ![Finestra del link di associazione con pulsante Copia, scadenza e avviso (codice oscurato)](docs/screenshots/it/pairing-link.png) | <img src="docs/screenshots/it/invite-page.png" alt="Pagina di associazione su telefono: Apri nell'app, link per il download, server e codice (oscurato)" width="220"> |
+
 ## Schermate
 
 | **Liste** | **Accesso** |
@@ -80,7 +96,7 @@ openssl pkeyutl -verify -pubin -inkey hv/pub.pem -rawin -in hv/manifest.json -si
 
 ## App Android
 
-Scarica `hestia-android-X.Y.Z.apk` dai [rilasci](https://github.com/Leproide/Hestia/releases) e aprilo sul telefono (consenti l'installazione di app da quella fonte quando richiesto). Al primo avvio: *Scansiona QR code* (da *Impostazioni → Sessioni e dispositivi → Associa un'app* sul web), apri un link di associazione creato nello stesso punto (l'app si apre con server e codice già compilati; codici e link in sospeso sono elencati lì e si possono annullare) oppure *Inserisci server e codice a mano* (il campo del server parte vuoto). La credenziale è cifrata con una chiave dell'Android Keystore; solo HTTPS. **Aggiornamenti**: a ogni apertura l'app controlla l'ultimo rilascio su GitHub e, se c'è una versione nuova, propone di installarla; *Non ora* rimanda il promemoria al giorno dopo (*Impostazioni → Aggiornamenti dell'app*, disattivabile). Il file scaricato viene controllato con lo `SHA256SUMS` del rilascio, l'utente conferma sempre e Android lo accetta solo se è firmato con la stessa chiave dell'app installata. La prima volta Android chiede di consentire a Hestia di installare app. *Esci* scollega il telefono; se il server non è raggiungibile l'app lo dice e il dispositivo va revocato dal web.
+Scarica `hestia-android-X.Y.Z.apk` dai [rilasci](https://github.com/Leproide/Hestia/releases) e aprilo sul telefono (consenti l'installazione di app da quella fonte quando richiesto). Al primo avvio: associala con un QR code, un link di associazione o a mano (vedi [Associare l'app](#associare-lapp)); il campo del server parte vuoto. La credenziale è cifrata con una chiave dell'Android Keystore; solo HTTPS. **Aggiornamenti**: a ogni apertura l'app controlla l'ultimo rilascio su GitHub e, se c'è una versione nuova, propone di installarla; *Non ora* rimanda il promemoria al giorno dopo (*Impostazioni → Aggiornamenti dell'app*, disattivabile). Il file scaricato viene controllato con lo `SHA256SUMS` del rilascio, l'utente conferma sempre e Android lo accetta solo se è firmato con la stessa chiave dell'app installata. La prima volta Android chiede di consentire a Hestia di installare app. *Esci* scollega il telefono; se il server non è raggiungibile l'app lo dice e il dispositivo va revocato dal web.
 
 Compilazione su Windows: `.\scripts\build-android.ps1 -DebugBuild`. Toolchain: AGP 9.5.0, Gradle 9.6.1, compilatore Kotlin/Compose 2.2.10, Compose BOM 2026.09.00, play-services-code-scanner 16.1.0; minSdk 26, targetSdk 36.
 

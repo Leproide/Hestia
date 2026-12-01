@@ -62,6 +62,22 @@ openssl pkeyutl -verify -pubin -inkey hv/pub.pem -rawin -in hv/manifest.json -si
 ```
 </details>
 
+## Pairing the app
+
+The phone never receives a password: it is paired once with a one-time code and gets its own credential, which can be revoked at any time. In *Settings → Sessions and devices → Pair an app* choose how:
+
+- **QR code (10 minutes)**: shown on screen, scan it with the app (*Scan QR code*). Best when the web UI is open on a computer.
+- **Link (12, 24, 48 or 72 hours)**: a link like `https://your-server/pair#v=1&c=…` to open on the phone, or to send to yourself. The page opens the app with server and code filled in and you only confirm. Useful when the web UI and the app are on the same phone, where a QR code on screen cannot be scanned. If the app is not installed, the page links to the download.
+- **By hand**: in the app, *Enter server and code manually* with the server address and the code shown in the dialog.
+
+Administrators can do the same for another user from *Users → (user) → Sessions and devices → Pair an app for …*, for example to set up a family member's phone. The phone is paired to that user's account, with that user's permissions, and shows up in their own list.
+
+Every code works once. Pending codes and links are listed under *Pending pairing codes* and can be cancelled. In a link the code comes after the `#`: browsers never send that part to the server, so it does not end up in the web server logs. Until it is used or expires, whoever has the link can pair a phone to that account, so send it only to the person it is meant for.
+
+| Choose QR code or link | The link to open or send | Opened on the phone |
+|---|---|---|
+| ![Pairing dialog: QR code for 10 minutes or a link valid 12, 24, 48 or 72 hours](docs/screenshots/en/pairing-choose.png) | ![Pairing link dialog with copy button, expiry and warning (code blanked out)](docs/screenshots/en/pairing-link.png) | <img src="docs/screenshots/en/invite-page.png" alt="Pairing page on a phone: Open in the app, download link, server and code (blanked out)" width="220"> |
+
 ## Screenshots
 
 | **Lists** | **Sign-in** |
@@ -80,7 +96,7 @@ openssl pkeyutl -verify -pubin -inkey hv/pub.pem -rawin -in hv/manifest.json -si
 
 ## Android app
 
-Download `hestia-android-X.Y.Z.apk` from the [releases](https://github.com/Leproide/Hestia/releases) and open it on the phone (allow installing apps from that source when asked). First start: *Scan QR code* (from *Settings → Sessions and devices → Pair an app* in the web UI), open a pairing link created in the same place (the app opens with server and code filled in; pending codes and links are listed there and can be cancelled) or *Enter server and code manually* (the server field starts empty). The credential is encrypted with an Android Keystore key; HTTPS only. **Updates**: every time it is opened the app checks the latest release on GitHub and, if there is a new version, offers to install it; *Not now* postpones the reminder to the next day (*Settings → App updates*, can be turned off). The download is checked against the release's `SHA256SUMS`, the user always confirms, and Android accepts it only if it is signed with the same key as the installed app. The first time, Android asks to allow Hestia to install apps. *Sign out* unpairs the phone; if the server cannot be reached the app says so and the device should be revoked from the web UI.
+Download `hestia-android-X.Y.Z.apk` from the [releases](https://github.com/Leproide/Hestia/releases) and open it on the phone (allow installing apps from that source when asked). First start: pair it with a QR code, a pairing link or by hand (see [Pairing the app](#pairing-the-app)); the server field starts empty. The credential is encrypted with an Android Keystore key; HTTPS only. **Updates**: every time it is opened the app checks the latest release on GitHub and, if there is a new version, offers to install it; *Not now* postpones the reminder to the next day (*Settings → App updates*, can be turned off). The download is checked against the release's `SHA256SUMS`, the user always confirms, and Android accepts it only if it is signed with the same key as the installed app. The first time, Android asks to allow Hestia to install apps. *Sign out* unpairs the phone; if the server cannot be reached the app says so and the device should be revoked from the web UI.
 
 Build on Windows: `.\scripts\build-android.ps1 -DebugBuild`. Toolchain: AGP 9.5.0, Gradle 9.6.1, Kotlin/Compose compiler 2.2.10, Compose BOM 2026.09.00, play-services-code-scanner 16.1.0; minSdk 26, targetSdk 36.
 
