@@ -239,7 +239,7 @@
     pairQrHint: 'Scan it now with the app from another screen.',
     pairLinkHint: 'A link that opens the app with server and code filled in: useful on this same phone, or to send to yourself. Valid once; until it is used or expires, whoever has it can pair a phone to your account.',
     pairNext: 'Continue', pairLinkTitle: 'Pairing link', pairLinkText: 'Open it on the phone with the Hestia app installed. It works once.',
-    pairLinkUntil: 'Valid until {0}', share: 'Share', invites: 'Pending pairing codes', inviteQr: 'QR code', inviteLink: 'Link',
+    pairLinkUntil: 'Valid until {0}', share: 'Share', pairedBy: 'by {0}', invites: 'Pending pairing codes', inviteQr: 'QR code', inviteLink: 'Link',
     inviteUntil: 'until {0}', cancelInvite: 'Cancel', pairFor: 'Pair an app for {0}',
     pairLinkHintFor: 'A link that opens the app with server and code filled in, to send to {0}. Valid once; until it is used or expires, whoever has it can pair a phone to {0}\'s account.',
     deviceName: 'Device name', system: 'System', serverSettings: 'Server settings',
@@ -289,7 +289,7 @@
     pairQrHint: 'Da inquadrare subito con l\'app, da un altro schermo.',
     pairLinkHint: 'Un link che apre l\'app con server e codice già compilati: utile su questo stesso telefono o da mandare a te stesso. Vale una volta; finché non viene usato o non scade, chi lo ha può associare un telefono al tuo account.',
     pairNext: 'Continua', pairLinkTitle: 'Link di associazione', pairLinkText: 'Aprilo sul telefono con l\'app Hestia installata. Funziona una volta sola.',
-    pairLinkUntil: 'Valido fino al {0}', share: 'Condividi', invites: 'Codici di associazione in sospeso', inviteQr: 'QR code', inviteLink: 'Link',
+    pairLinkUntil: 'Valido fino al {0}', share: 'Condividi', pairedBy: 'da {0}', invites: 'Codici di associazione in sospeso', inviteQr: 'QR code', inviteLink: 'Link',
     inviteUntil: 'fino al {0}', cancelInvite: 'Annulla', pairFor: 'Associa un\'app per {0}',
     pairLinkHintFor: 'Un link che apre l\'app con server e codice già compilati, da mandare a {0}. Vale una volta; finché non viene usato o non scade, chi lo ha può associare un telefono all\'account di {0}.',
     deviceName: 'Nome dispositivo', system: 'Sistema', serverSettings: 'Impostazioni del server',
@@ -1539,7 +1539,7 @@
         }) })));
       const devKids = a.devices.length ? a.devices.map((d) => el('div', { class: 'person' }, icon('phone'),
         el('div', { class: 'who' }, el('b', { text: d.name + (d.current ? ` (${t('thisDevice')})` : '') }),
-          el('span', { class: 'muted small', text: `${d.lastIp || '—'} · ${t('lastSeen', ago(d.lastSeen))}` })),
+          el('span', { class: 'muted small', text: `${d.lastIp || '—'} · ${t('lastSeen', ago(d.lastSeen))}${d.pairedBy ? ` · ${t('pairedBy', d.pairedBy)}` : ''}` })),
         el('button', { type: 'button', class: 'btn ghost', text: t('rename'), onclick: () => {
           const f = el('input', { type: 'text', maxlength: '40', value: d.name });
           const dlg = dialog(t('deviceName'), [f], [
@@ -1563,7 +1563,7 @@
         (a.invites || []).length ? el('h3', { text: t('invites') }) : null,
         (a.invites || []).length ? el('div', { class: 'card' }, a.invites.map((v) => el('div', { class: 'person' }, icon(v.link ? 'link' : 'qr'),
           el('div', { class: 'who' }, el('b', { text: v.link ? t('inviteLink') : t('inviteQr') }),
-            el('span', { class: 'muted small', text: t('inviteUntil', fmtDate(v.expiresAt)) })),
+            el('span', { class: 'muted small', text: t('inviteUntil', fmtDate(v.expiresAt)) + (v.issuedBy ? ` · ${t('pairedBy', v.issuedBy)}` : '') })),
           el('button', { type: 'button', class: 'btn ghost', style: { color: 'var(--danger)' }, text: t('cancelInvite'), onclick: () => guard(async () => {
             await api('DELETE', `${base}/pairing/${encodeURIComponent(v.id)}`); await paint();
           }) })))) : null,
@@ -1587,15 +1587,22 @@
     paint();
     const d = dialog(forName ? t('pairFor', forName) : t('pairHow'), [chips, hint], [
       el('button', { type: 'button', class: 'btn secondary', text: t('cancel'), onclick: () => d.close() }),
-      el('button', { type: 'button', class: 'btn', text: t('pairNext'), onclick: () => {
+      el('button', { type: 'button', class: 'btn', text: t('pairNext'), onclick: async () => {
         d.close();
-        if (hours) pairLinkDialog(hours, after, base, forName); else pairQrDialog(after, base);
+        // A code for another account (admin pages): confirm with password
+        // and second factor, as the server requires.
+        let auth = {};
+        if (base !== '/api/me') {
+          auth = await reauthDialog(forName ? t('pairFor', forName) : t('pairHow'));
+          if (!auth) return;
+        }
+        if (hours) pairLinkDialog(hours, after, base, forName, auth); else pairQrDialog(after, base, auth);
       } }),
     ]);
   }
 
-  async function pairLinkDialog(hours, after, base, forName) {
-    const r = await guard(() => api('POST', `${base}/pairing`, { hours }));
+  async function pairLinkDialog(hours, after, base, forName, auth = {}) {
+    const r = await guard(() => api('POST', `${base}/pairing`, { hours, ...auth }));
     if (!r) return;
     const p = r.data;
     const field = el('input', { type: 'text', readonly: true, value: p.link, class: 'mono', 'aria-label': t('pairLinkTitle') });
@@ -1614,8 +1621,8 @@
     d.addEventListener('close', () => { if (after) guard(after); });
   }
 
-  async function pairQrDialog(after, base = '/api/me') {
-    const r = await guard(() => api('POST', `${base}/pairing`));
+  async function pairQrDialog(after, base = '/api/me', auth = {}) {
+    const r = await guard(() => api('POST', `${base}/pairing`, base === '/api/me' ? undefined : { ...auth }));
     if (!r) return;
     const p = r.data;
     const left = el('p', { class: 'muted small' });
@@ -1646,6 +1653,10 @@
     const logBox = el('pre', { class: 'log' });
     const backupBox = el('div', { class: 'stack' });
     const startedVersion = { v: null };
+    // The package this page uploaded: version and digest stay fixed until it
+    // is installed or replaced, so a refresh (or another admin uploading a
+    // different file meanwhile) can never change what the button installs.
+    let myUpload = null;
 
     function paintSettings() {
       const s = sys.settings || {};
@@ -1694,7 +1705,7 @@
         if (!f) return;
         await guard(async () => {
           const r = await api('POST', '/api/admin/update/upload', f);
-          sys.uploadInfo = r.data;
+          myUpload = Object.freeze({ version: r.data.version, sha256: r.data.sha256 });
           await refresh();
         });
       } });
@@ -1705,8 +1716,8 @@
         av && av.newer && av.asset ? el('button', { type: 'button', class: 'btn', disabled: running || !sys.keys.length, onclick: () => install('remote') },
           icon('download'), t('installUpdate', av.version)) : null,
         el('button', { type: 'button', class: 'btn secondary', disabled: running || !sys.keys.length, onclick: () => file.click() }, icon('upload'), t('uploadPkg')),
-        sys.upload ? el('button', { type: 'button', class: 'btn', disabled: running, onclick: () => install('upload') },
-          t('installUploaded', sys.uploadInfo ? sys.uploadInfo.version : '')) : null,
+        myUpload ? el('button', { type: 'button', class: 'btn', disabled: running, onclick: () => install('upload') },
+          t('installUploaded', myUpload.version)) : null,
         file);
       kids.push(actions);
       updBox.replaceChildren(...kids);
@@ -1718,7 +1729,8 @@
       const a = await reauthDialog();
       if (!a) return;
       await guard(async () => {
-        await api('POST', '/api/admin/update/install', { source, sha256: source === 'upload' ? sys.uploadSha256 : undefined, ...a });
+        await api('POST', '/api/admin/update/install', { source, sha256: source === 'upload' ? myUpload.sha256 : undefined, ...a });
+        if (source === 'upload') myUpload = null;
         startedVersion.v = sys.installed;
         await refresh();
       });
@@ -1795,6 +1807,11 @@
         throw e;
       }
       if (startedVersion.v && sys.installed !== startedVersion.v) { location.reload(); return; }
+      if (myUpload && (!sys.upload || sys.uploadSha256 !== myUpload.sha256)) {
+        // Installed, removed or replaced by another upload: choose again.
+        if (sys.upload) toast(t('eUploadChanged'));
+        myUpload = null;
+      }
       paintUpdates();
       const st = sys.status || {};
       if (sys.pending || st.state === 'running') schedule(2000);

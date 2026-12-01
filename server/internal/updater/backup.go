@@ -190,8 +190,57 @@ func addTar(tw *tar.Writer, root, p string) error {
 	return nil
 }
 
-// restoreBackup puts every covered path back exactly as recorded.
+// checkBackup reads the whole archive once without touching the disk: the
+// index, every entry name and all the data, up to the gzip checksum at the
+// end. A truncated or damaged backup is refused before anything is removed.
+func checkBackup(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return err
+	}
+	tr := tar.NewReader(gz)
+	h, err := tr.Next()
+	if err != nil || h.Name != backupIndex {
+		return errors.New("backup index missing")
+	}
+	var idx bIndex
+	if err := json.NewDecoder(io.LimitReader(tr, 1<<20)).Decode(&idx); err != nil {
+		return err
+	}
+	for {
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("backup unreadable: %w", err)
+		}
+		name := filepath.FromSlash(strings.TrimSuffix(h.Name, "/"))
+		if filepath.IsAbs(name) || strings.HasPrefix(filepath.Clean(name), "..") {
+			return fmt.Errorf("bad path %q in backup", h.Name)
+		}
+		if _, err := io.Copy(io.Discard, tr); err != nil {
+			return fmt.Errorf("backup unreadable: %w", err)
+		}
+	}
+	// The gzip trailer (CRC and length) is verified when the stream ends.
+	if _, err := io.Copy(io.Discard, gz); err != nil {
+		return fmt.Errorf("backup unreadable: %w", err)
+	}
+	return gz.Close()
+}
+
+// restoreBackup puts every covered path back exactly as recorded. The
+// archive is checked completely first: nothing is removed if it is damaged.
 func restoreBackup(root, path string) error {
+	if err := checkBackup(path); err != nil {
+		return err
+	}
 	root = fsRoot(root)
 	f, err := os.Open(path)
 	if err != nil {

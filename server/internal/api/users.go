@@ -595,6 +595,11 @@ func (s *Server) handleAdminPatchUser(w http.ResponseWriter, r *http.Request) {
 		if revoke {
 			d.DropSessions(u.ID)
 		}
+		if newHash != "" {
+			// Password reset: pending pairing codes and links issued before
+			// it no longer work (paired devices are kept).
+			d.DropPairingCodes(u.ID)
+		}
 		if !u.Active {
 			// Disabling revokes every paired app immediately.
 			d.DropDevices(u.ID)

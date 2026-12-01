@@ -3,7 +3,7 @@
 # backs up first and rolls back on failure.
 [Unit]
 Description=Hestia update and restore helper
-After=network-online.target
+After=network-online.target hestia-update-recover.service
 Wants=network-online.target
 
 [Service]

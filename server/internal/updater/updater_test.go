@@ -38,6 +38,7 @@ import (
 
 	"github.com/Leproide/Hestia/server/internal/archive"
 	"github.com/Leproide/Hestia/server/internal/release"
+	"github.com/Leproide/Hestia/server/internal/secret"
 	"github.com/Leproide/Hestia/server/internal/store"
 	"github.com/Leproide/Hestia/server/internal/system"
 )
@@ -775,7 +776,12 @@ func TestBootRecoverDoesNotWaitForRunningUpdater(t *testing.T) {
 	w := e.worker("2.0.0")
 	w.begin()
 	w.writeJournal(journal{State: "applying", Action: "update", From: "2.0.0", To: "2.1.0", Backup: filepath.Join(e.p.BackupDir(), "x.tar.gz")})
-	defer w.end() // the "running updater" keeps the lock
+	defer w.end()                     // the "running updater" keeps the lock
+	release, err := w.holdStartLock() // ... and is running "systemctl start"
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
 	before, _ := os.ReadFile(e.p.Journal())
 	done := make(chan error, 1)
 	go func() { done <- e.worker("2.0.0").Recover(true) }()
@@ -789,5 +795,127 @@ func TestBootRecoverDoesNotWaitForRunningUpdater(t *testing.T) {
 	}
 	if after, _ := os.ReadFile(e.p.Journal()); string(after) != string(before) {
 		t.Fatal("journal touched while another updater owns it")
+	}
+}
+
+// A backup whose index is readable but whose data is cut short must be
+// refused before anything is removed (the current files stay as they are).
+func TestRestoreRefusesTruncatedBackup(t *testing.T) {
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "sub")
+	os.MkdirAll(sub, 0o755)
+	big := make([]byte, 256<<10)
+	for i := range big {
+		big[i] = byte(i*7 + i/13) // not very compressible
+	}
+	os.WriteFile(filepath.Join(sub, "a.bin"), big, 0o640)
+	os.WriteFile(filepath.Join(sub, "b.txt"), []byte("original"), 0o640)
+	out := filepath.Join(t.TempDir(), "b.tar.gz")
+	if err := createBackup("", out, "2.0.0", "test", []target{{Path: sub}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkBackup(out); err != nil {
+		t.Fatalf("intact backup refused: %v", err)
+	}
+	data, _ := os.ReadFile(out)
+	cut := filepath.Join(t.TempDir(), "cut.tar.gz")
+	os.WriteFile(cut, data[:len(data)*2/3], 0o600)
+
+	// State after a failed update: changed and new files.
+	os.WriteFile(filepath.Join(sub, "b.txt"), []byte("new version"), 0o640)
+	os.WriteFile(filepath.Join(sub, "c.txt"), []byte("added"), 0o640)
+	if err := restoreBackup("", cut); err == nil {
+		t.Fatal("truncated backup accepted")
+	}
+	for name, want := range map[string]string{"b.txt": "new version", "c.txt": "added"} {
+		if b, err := os.ReadFile(filepath.Join(sub, name)); err != nil || string(b) != want {
+			t.Fatalf("%s touched by a refused restore: %q %v", name, b, err)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(sub, "a.bin")); len(b) != len(big) {
+		t.Fatal("a.bin touched by a refused restore")
+	}
+}
+
+// A release check (or any updater not starting the service) holding the
+// lock at boot must not make the recovery skip the journal: it waits, then
+// handles the journal before the service starts.
+func TestBootRecoverWaitsForCheckOnly(t *testing.T) {
+	old := bootPoll
+	bootPoll = 20 * time.Millisecond
+	defer func() { bootPoll = old }()
+	e := newInstall(t)
+	checker := e.worker("2.0.0")
+	if err := checker.begin(); err != nil { // the lock CheckOnly takes
+		t.Fatal(err)
+	}
+	// Interrupted before any change: recovery only drops the journal.
+	w := e.worker("2.0.0")
+	if err := w.writeJournal(journal{State: "backup", Action: "update", From: "2.0.0", To: "2.1.0", Backup: filepath.Join(e.p.BackupDir(), "x.tar.gz")}); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- e.worker("2.0.0").Recover(true) }()
+	select {
+	case err := <-done:
+		t.Fatalf("recovery returned while a check held the lock: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	checker.end()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("boot recovery: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("boot recovery never ran")
+	}
+	if _, err := os.Lstat(e.p.Journal()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("journal not handled: %v", err)
+	}
+}
+
+// An unreadable journal path is an error, not "no journal".
+func TestRecoverJournalStatError(t *testing.T) {
+	e := newInstall(t)
+	if os.Geteuid() == 0 {
+		// root ignores directory permissions: use a path through a file.
+		w := e.worker("2.0.0")
+		w.P.Root = filepath.Join(e.p.Journal(), "x") // parent is not a directory once created
+		os.MkdirAll(filepath.Dir(e.p.Journal()), 0o755)
+		os.WriteFile(e.p.Journal(), []byte("{}"), 0o600)
+		if err := w.Recover(true); err == nil {
+			t.Skip("cannot build an unreadable journal path here")
+		}
+		return
+	}
+	os.MkdirAll(e.p.UpdDir(), 0o755)
+	os.Chmod(e.p.UpdDir(), 0o000)
+	defer os.Chmod(e.p.UpdDir(), 0o755)
+	if err := e.worker("2.0.0").Recover(true); err == nil {
+		t.Fatal("unreadable journal treated as absent")
+	}
+}
+
+// A master key of the right size but from another instance is refused: the
+// second factor of enrolled users could not be read after the restore.
+func TestValidateStagedMasterKeyMatchesData(t *testing.T) {
+	dir := t.TempDir()
+	good := secret.Key(bytes.Repeat([]byte{7}, 32))
+	id := "0123456789abcdef0123456789abcdef"
+	enc, err := good.Seal([]byte("JBSWY3DPEHPK3PXP"), "totp:"+id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := `{"schema":2,"users":[{"id":"` + id + `","username":"a","passHash":"x","isAdmin":true,"active":true,` +
+		`"mfa":{"enabled":true,"secretEnc":"` + enc + `"}}]}`
+	os.WriteFile(filepath.Join(dir, "data.json"), []byte(data), 0o600)
+	os.WriteFile(filepath.Join(dir, "master.key"), good, 0o600)
+	if err := ValidateStaged(dir); err != nil {
+		t.Fatalf("consistent archive refused: %v", err)
+	}
+	os.WriteFile(filepath.Join(dir, "master.key"), bytes.Repeat([]byte{8}, 32), 0o600)
+	if err := ValidateStaged(dir); err == nil {
+		t.Fatal("master key of another instance accepted")
 	}
 }

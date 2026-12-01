@@ -86,9 +86,18 @@ func Digest(code string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Add stores a pending code for userID (call inside store.Update). ttl is
-// TTL for a QR code or LinkHours for an invite link.
-func Add(d *store.Data, userID, digest string, now time.Time, ttl time.Duration, link bool) error {
+// ErrUser: the user does not exist (any more) or is disabled.
+var ErrUser = errors.New("user missing or inactive")
+
+// Add stores a pending code for userID (call inside store.Update, which also
+// re-checks the user: a deletion or a deactivation that happened since the
+// request was checked wins). ttl is TTL for a QR code or LinkHours for an
+// invite link; issuedBy is the administrator creating it for someone else
+// ("" for your own).
+func Add(d *store.Data, userID, digest string, now time.Time, ttl time.Duration, link bool, issuedBy string) error {
+	if u := d.UserByID(userID); u == nil || !u.Active {
+		return ErrUser
+	}
 	n, kept := 0, d.PairingCodes[:0]
 	for _, p := range d.PairingCodes {
 		if now.After(p.ExpiresAt) {
@@ -104,7 +113,7 @@ func Add(d *store.Data, userID, digest string, now time.Time, ttl time.Duration,
 		return ErrTooMany
 	}
 	d.PairingCodes = append(d.PairingCodes, &store.PairingCode{Digest: digest, UserID: userID, CreatedAt: now,
-		ExpiresAt: now.Add(ttl), Link: link})
+		ExpiresAt: now.Add(ttl), Link: link, IssuedBy: issuedBy})
 	return nil
 }
 
@@ -134,15 +143,16 @@ func LinkURL(server, code string) string {
 	return server + "/pair#v=1&c=" + url.QueryEscape(code)
 }
 
-// Take removes and returns the user id of a valid code (single use).
-func Take(d *store.Data, digest string, now time.Time) (string, bool) {
+// Take removes and returns a pending code (single use); ok is false when
+// it is unknown or expired.
+func Take(d *store.Data, digest string, now time.Time) (*store.PairingCode, bool) {
 	for i, p := range d.PairingCodes {
 		if p.Digest == digest {
 			d.PairingCodes = append(d.PairingCodes[:i:i], d.PairingCodes[i+1:]...)
-			return p.UserID, now.Before(p.ExpiresAt)
+			return p, now.Before(p.ExpiresAt)
 		}
 	}
-	return "", false
+	return nil, false
 }
 
 // URI is the QR payload read by the app.

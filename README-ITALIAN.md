@@ -70,7 +70,7 @@ Il telefono non riceve mai una password: viene associato una volta con un codice
 - **Link (12, 24, 48 o 72 ore)**: un link come `https://tuo-server/pair#v=1&c=…` da aprire sul telefono o da mandarti. La pagina apre l'app con server e codice già compilati e devi solo confermare. Utile quando web e app sono sullo stesso telefono, dove un QR a schermo non si può inquadrare. Se l'app non è installata, la pagina porta al download.
 - **A mano**: nell'app, *Inserisci server e codice a mano* con l'indirizzo del server e il codice mostrati nella finestra.
 
-L'amministratore può fare lo stesso per un altro utente da *Utenti → (utente) → Sessioni e dispositivi → Associa un'app per …*, per esempio per configurare il telefono di un familiare. Il telefono viene associato all'account di quell'utente, con i suoi permessi, e compare nella sua lista.
+L'amministratore può fare lo stesso per un altro utente da *Utenti → (utente) → Sessioni e dispositivi → Associa un'app per …*, per esempio per configurare il telefono di un familiare, dopo aver confermato con la propria password (e il secondo fattore). Il telefono viene associato all'account di quell'utente, con i suoi permessi, e compare nella sua lista con l'indicazione dell'amministratore che l'ha associato. Il reset della password o del secondo fattore di un utente annulla i suoi codici e link in sospeso.
 
 ![Pagina utente di Marta vista dall'amministratore: pulsante Associa un'app per Marta e il suo link di associazione in sospeso con Annulla](docs/screenshots/it/pairing-admin.png)
 
@@ -131,8 +131,9 @@ Configurazione una tantum:
    ```
    Tieni `update.key` offline e fuori dal repository. Se la perdi, genera una nuova coppia e sostituisci `/etc/hestia/update.pub` su ogni server via SSH.
 2. Nel repository, *Settings → Secrets and variables → Actions*: secret `HESTIA_UPDATE_KEY` = contenuto di `update.key`; **variabile** `HESTIA_UPDATE_PUB` = contenuto di `update.pub`; secret di firma Android `HESTIA_KEYSTORE_BASE64` (`base64 -w0 release.jks`), `HESTIA_KEYSTORE_PASSWORD`, `HESTIA_KEY_ALIAS`, `HESTIA_KEY_PASSWORD`.
+3. `android/release-cert.sha256`: SHA-256 del certificato che firma l'APK (esadecimale minuscolo, senza due punti; lo mostra `keytool -list -v -keystore release.jks -alias hestia`). La CI rifiuta un APK firmato con altro, perché le app installate ne rifiuterebbero gli aggiornamenti.
 
-A ogni rilascio: aggiorna `Version` in `server/internal/version/version.go` e `versionCode`/`versionName` in `android/app/build.gradle.kts`, fai commit, poi `git tag -s vX.Y.Z && git push origin vX.Y.Z`. Un tag fallisce se manca un secret o se non corrisponde alla versione. In alternativa a mano: `scripts/build-package.sh --key update.key --pub update.pub` (Linux, Go ≥ 1.24).
+A ogni rilascio: aggiorna `Version` in `server/internal/version/version.go` e `versionCode`/`versionName` in `android/app/build.gradle.kts`, fai commit, poi `git tag -s vX.Y.Z` e `git push origin vX.Y.Z`. Un tag fallisce se manca un secret, se non corrisponde alla versione del server o di Android, o se l'APK prodotto ha un altro nome di pacchetto, un'altra versione o un altro certificato di firma. In alternativa a mano: `scripts/build-package.sh --key update.key --pub update.pub` (Linux, Go ≥ 1.24).
 
 I server installati da un rilascio usano come sorgente predefinita degli aggiornamenti il repository da cui il rilascio è stato compilato (`--repo` di `build-package.sh`, impostato dalla CI a questo repository GitHub).
 
@@ -211,7 +212,7 @@ Tutte le rotte sono sotto `/api`. Le app inviano `Authorization: Bearer hsd_…`
 | GET | `/admin/users/{id}/access` | sessioni, dispositivi e codici in sospeso di un utente |
 | DELETE | `/admin/users/{id}/sessions/{sid}` | chiude una sessione |
 | PUT/DELETE | `/admin/users/{id}/devices/{did}` | rinomina / revoca un dispositivo |
-| POST | `/admin/users/{id}/pairing` | solo web: codice o link (`hours`) per un altro utente |
+| POST | `/admin/users/{id}/pairing` | solo web: codice o link (`hours`) per un altro utente, con `{password,code}` dell'admin |
 | DELETE | `/admin/users/{id}/pairing/{pid}` | solo web: lo annulla |
 | POST | `/admin/users/{id}/mfa/reset` | solo web: rimuove la verifica in due passaggi di un utente |
 | GET/PUT | `/admin/settings` | `{publicUrl,repoUrl,mfaRequired}` (PUT solo web) |

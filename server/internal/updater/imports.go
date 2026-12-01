@@ -30,6 +30,7 @@ import (
 	"strconv"
 	"syscall"
 
+	"github.com/Leproide/Hestia/server/internal/secret"
 	"github.com/Leproide/Hestia/server/internal/store"
 	"github.com/Leproide/Hestia/server/internal/system"
 )
@@ -75,7 +76,8 @@ func ValidateStaged(dir string) error {
 	if err != nil {
 		return err
 	}
-	if k, err := os.ReadFile(filepath.Join(dir, "master.key")); err != nil || len(k) != 32 {
+	key, err := os.ReadFile(filepath.Join(dir, "master.key"))
+	if err != nil || len(key) != 32 {
 		return errors.New("master key missing or invalid")
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "data.json"))
@@ -94,6 +96,23 @@ func ValidateStaged(dir string) error {
 	}
 	if err := d.Validate(); err != nil {
 		return fmt.Errorf("data rejected: %w", err)
+	}
+	// The master key must be the one that encrypted this data: otherwise the
+	// second factor of every enrolled user would stop working after the
+	// restore. Only decryptability is checked; nothing is kept or logged.
+	k := secret.Key(key)
+	for _, u := range d.Users {
+		if u == nil || u.MFA == nil {
+			continue
+		}
+		for _, enc := range []string{u.MFA.SecretEnc} { // a pending enrolment can simply be restarted
+			if enc == "" {
+				continue
+			}
+			if _, err := k.Open(enc, "totp:"+u.ID); err != nil {
+				return fmt.Errorf("the master key does not match the data (second factor of %q cannot be read)", u.Username)
+			}
+		}
 	}
 	return nil
 }

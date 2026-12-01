@@ -181,6 +181,41 @@ func (w *Worker) lockAndOpen(nonBlocking bool) error {
 	return nil
 }
 
+// startLock is held (flock) by an updater only while it runs "systemctl
+// start hestia.service" with its journal open. The boot recovery unit uses
+// it to tell that updater (which it must not wait for: the start waits for
+// the recovery) from any other holder of the main lock, such as a release
+// check, which it must wait for. A flock disappears with its process, so
+// a crash never leaves a stale marker.
+func (w *Worker) holdStartLock() (release func(), err error) {
+	f, err := os.OpenFile(filepath.Join(w.P.UpdDir(), "start.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return func() { f.Close() }, nil
+}
+
+// serviceStarting reports whether an updater holds startLock right now.
+func (w *Worker) serviceStarting() bool {
+	f, err := os.OpenFile(filepath.Join(w.P.UpdDir(), "start.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		return errors.Is(err, syscall.EWOULDBLOCK)
+	}
+	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	return false
+}
+
+// bootPoll is how often the boot recovery re-checks a busy lock.
+var bootPoll = 500 * time.Millisecond
+
 func (w *Worker) end() {
 	if w.logf != nil {
 		w.logf.Close()
@@ -401,20 +436,31 @@ func (w *Worker) CheckOnly() error {
 // Recover rolls back an interrupted transaction (boot-time unit). In boot
 // mode the service is not started here: it starts after this unit.
 func (w *Worker) Recover(boot bool) error {
-	if _, err := os.Lstat(w.P.Journal()); err != nil {
+	if _, err := os.Lstat(w.P.Journal()); errors.Is(err, os.ErrNotExist) {
 		return nil
+	} else if err != nil {
+		// Not "no journal": an unreadable state must not start the service.
+		return fmt.Errorf("cannot read %s: %w", w.P.Journal(), err)
 	}
 	if boot {
-		// The boot unit runs before hestia.service (Requires=). If an
-		// updater holds the lock, it is the one starting the service right
-		// now and it owns the journal: waiting here would deadlock both
-		// (updater waits for "systemctl start", the start waits for us).
-		// At a real boot nobody holds the lock.
-		switch err := w.lockAndOpen(true); {
-		case errors.Is(err, errLocked):
-			return nil
-		case err != nil:
-			return err
+		// The boot unit runs before hestia.service (Requires=). An updater
+		// that is starting the service right now owns the journal: waiting
+		// for it would deadlock both (it waits for "systemctl start", the
+		// start waits for us), so we leave the journal to it. Any other
+		// holder of the lock (a release check, a queued request) is waited
+		// for: the journal must be handled before the service starts.
+		for {
+			err := w.lockAndOpen(true)
+			if err == nil {
+				break
+			}
+			if !errors.Is(err, errLocked) {
+				return err
+			}
+			if w.serviceStarting() {
+				return nil
+			}
+			time.Sleep(bootPoll)
 		}
 		defer w.end()
 		return w.recoverLocked(boot)
@@ -795,7 +841,13 @@ func (w *Worker) Transact(t Txn) error {
 		return fail(err)
 	}
 	w.step("starting the service", 85)
-	if _, err := w.Run.Run("systemctl", "start", "hestia.service"); err != nil {
+	release, err := w.holdStartLock()
+	if err != nil {
+		return fail(err)
+	}
+	_, err = w.Run.Run("systemctl", "start", "hestia.service")
+	release()
+	if err != nil {
 		return fail(err)
 	}
 	w.step("health check", 92)

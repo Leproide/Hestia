@@ -471,3 +471,70 @@ func TestOpsProducersSerialised(t *testing.T) {
 		t.Fatalf("pending request overwritten: %v", err)
 	}
 }
+
+// An administrator pairing an app for another user confirms with password
+// (and second factor); the issuer is recorded on the code and the device;
+// a password or second-factor reset invalidates pending codes and links.
+func TestDelegatedPairing(t *testing.T) {
+	c, _ := setup(t)
+	admin, _ := c.login("admin", "admin-password-1")
+	c.do("PUT", "/api/admin/settings", admin, map[string]any{"publicUrl": "https://hestia.example.org"}, nil)
+	code, u, _, _ := c.do("POST", "/api/admin/users", admin, map[string]any{"username": "sara", "password": "sara-password-1"}, nil)
+	if code != 201 {
+		t.Fatalf("create user: %d %v", code, u)
+	}
+	sara := u["id"].(string)
+	base := "/api/admin/users/" + sara
+
+	if code, obj, _, _ := c.do("POST", base+"/pairing", admin, map[string]any{"hours": 24}, nil); code != 403 || obj["error"] != "wrong_password" {
+		t.Fatalf("delegated pairing without reauth: %d %v", code, obj)
+	}
+	if code, _, _, _ := c.do("POST", base+"/pairing", admin, map[string]any{"hours": 24, "password": "wrong"}, nil); code != 403 {
+		t.Fatalf("delegated pairing with a wrong password: %d", code)
+	}
+	code, p, _, _ := c.do("POST", base+"/pairing", admin, map[string]any{"hours": 24, "password": "admin-password-1"}, nil)
+	if code != 200 || p["link"] == nil {
+		t.Fatalf("delegated pairing: %d %v", code, p)
+	}
+	_, acc, _, _ := c.do("GET", base+"/access", admin, nil, nil)
+	inv := acc["invites"].([]any)
+	if len(inv) != 1 || inv[0].(map[string]any)["issuedBy"] != "admin" {
+		t.Fatalf("issuer not shown on the invite: %v", inv)
+	}
+	if code, _, _, _ := c.do("POST", "/api/pair", "", map[string]string{"code": p["code"].(string), "name": "Phone", "platform": "android"}, nil); code != 200 {
+		t.Fatalf("redeem: %d", code)
+	}
+	_, acc, _, _ = c.do("GET", base+"/access", admin, nil, nil)
+	devs := acc["devices"].([]any)
+	if len(devs) != 1 || devs[0].(map[string]any)["pairedBy"] != "admin" {
+		t.Fatalf("issuer not recorded on the device: %v", devs)
+	}
+
+	// Password reset: the pending link stops working, the device stays.
+	_, p, _, _ = c.do("POST", base+"/pairing", admin, map[string]any{"hours": 72, "password": "admin-password-1"}, nil)
+	if code, obj, _, _ := c.do("PUT", base, admin, map[string]any{"password": "sara-password-2"}, nil); code != 200 {
+		t.Fatalf("password reset: %d %v", code, obj)
+	}
+	if code, _, _, _ := c.do("POST", "/api/pair", "", map[string]string{"code": p["code"].(string)}, nil); code != 401 {
+		t.Fatalf("link issued before a password reset still works: %d", code)
+	}
+	_, acc, _, _ = c.do("GET", base+"/access", admin, nil, nil)
+	if len(acc["devices"].([]any)) != 1 || len(acc["invites"].([]any)) != 0 {
+		t.Fatalf("after password reset: %v", acc)
+	}
+
+	// Second-factor reset: same.
+	_, p, _, _ = c.do("POST", base+"/pairing", admin, map[string]any{"password": "admin-password-1"}, nil)
+	if code, _, _, _ := c.do("POST", base+"/mfa/reset", admin, map[string]string{"password": "admin-password-1"}, nil); code != 204 {
+		t.Fatalf("mfa reset: %d", code)
+	}
+	if code, _, _, _ := c.do("POST", "/api/pair", "", map[string]string{"code": p["code"].(string)}, nil); code != 401 {
+		t.Fatalf("code issued before a second-factor reset still works: %d", code)
+	}
+
+	// A disabled user gets no code.
+	c.do("PUT", base, admin, map[string]any{"active": false}, nil)
+	if code, _, _, _ := c.do("POST", base+"/pairing", admin, map[string]any{"password": "admin-password-1"}, nil); code != 409 {
+		t.Fatalf("pairing for a disabled user: %d", code)
+	}
+}

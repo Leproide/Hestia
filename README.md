@@ -70,7 +70,7 @@ The phone never receives a password: it is paired once with a one-time code and 
 - **Link (12, 24, 48 or 72 hours)**: a link like `https://your-server/pair#v=1&c=…` to open on the phone, or to send to yourself. The page opens the app with server and code filled in and you only confirm. Useful when the web UI and the app are on the same phone, where a QR code on screen cannot be scanned. If the app is not installed, the page links to the download.
 - **By hand**: in the app, *Enter server and code manually* with the server address and the code shown in the dialog.
 
-Administrators can do the same for another user from *Users → (user) → Sessions and devices → Pair an app for …*, for example to set up a family member's phone. The phone is paired to that user's account, with that user's permissions, and shows up in their own list.
+Administrators can do the same for another user from *Users → (user) → Sessions and devices → Pair an app for …*, for example to set up a family member's phone; the administrator confirms with their password (and second factor). The phone is paired to that user's account, with that user's permissions, and shows up in their own list marked with the administrator who paired it. Resetting a user's password or second factor cancels their pending codes and links.
 
 ![Users page of Marta for an administrator: Pair an app for Marta button and her pending pairing link with Cancel](docs/screenshots/en/pairing-admin.png)
 
@@ -131,8 +131,9 @@ One-time setup:
    ```
    Keep `update.key` offline and out of the repository. If it is lost, generate a new pair and replace `/etc/hestia/update.pub` on each server by SSH.
 2. Repository *Settings → Secrets and variables → Actions*: secret `HESTIA_UPDATE_KEY` = content of `update.key`; **variable** `HESTIA_UPDATE_PUB` = content of `update.pub`; Android signing secrets `HESTIA_KEYSTORE_BASE64` (`base64 -w0 release.jks`), `HESTIA_KEYSTORE_PASSWORD`, `HESTIA_KEY_ALIAS`, `HESTIA_KEY_PASSWORD`.
+3. `android/release-cert.sha256`: SHA-256 of the APK signing certificate (lowercase hex, no colons; `keytool -list -v -keystore release.jks -alias hestia` shows it). CI refuses an APK signed with anything else, because installed apps would reject its updates.
 
-Each release: bump `Version` in `server/internal/version/version.go` and `versionCode`/`versionName` in `android/app/build.gradle.kts`, commit, then `git tag -s vX.Y.Z && git push origin vX.Y.Z`. A tag fails if a secret is missing or the tag does not match the version. By hand instead: `scripts/build-package.sh --key update.key --pub update.pub` (Linux, Go ≥ 1.24).
+Each release: bump `Version` in `server/internal/version/version.go` and `versionCode`/`versionName` in `android/app/build.gradle.kts`, commit, then `git tag -s vX.Y.Z` and `git push origin vX.Y.Z`. A tag fails if a secret is missing, if the tag does not match the server or Android version, or if the built APK has another package name, version or signing certificate. By hand instead: `scripts/build-package.sh --key update.key --pub update.pub` (Linux, Go ≥ 1.24).
 
 Servers installed from a release use the repository it was built from (`--repo` of `build-package.sh`, set by CI to this GitHub repository) as their default update source.
 
@@ -211,7 +212,7 @@ Everything is under `/api`. Apps send `Authorization: Bearer hsd_…`; the web U
 | GET | `/admin/users/{id}/access` | sessions, devices and pending codes of a user |
 | DELETE | `/admin/users/{id}/sessions/{sid}` | end a session |
 | PUT/DELETE | `/admin/users/{id}/devices/{did}` | rename / revoke a device |
-| POST | `/admin/users/{id}/pairing` | web only: code or link (`hours`) for another user |
+| POST | `/admin/users/{id}/pairing` | web only: code or link (`hours`) for another user, with `{password,code}` of the admin |
 | DELETE | `/admin/users/{id}/pairing/{pid}` | web only: cancel it |
 | POST | `/admin/users/{id}/mfa/reset` | web only: remove a user's second factor |
 | GET/PUT | `/admin/settings` | `{publicUrl,repoUrl,mfaRequired}` (PUT web only) |

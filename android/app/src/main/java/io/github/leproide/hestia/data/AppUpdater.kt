@@ -190,6 +190,11 @@ object AppUpdater {
         }
     }
 
+    /** Deletes downloaded updates (the system installer keeps its own copy). */
+    fun cleanup(dir: File) {
+        dir.deleteRecursively()
+    }
+
     /** The downloaded file must be this app, at the announced version. */
     fun checkArchive(ctx: Context, apk: File, version: String) {
         @Suppress("DEPRECATION")

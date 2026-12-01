@@ -141,6 +141,9 @@ type Device struct {
 	CreatedAt time.Time `json:"createdAt"`
 	LastSeen  time.Time `json:"lastSeen,omitzero"`
 	LastIP    string    `json:"lastIp,omitempty"`
+	// PairedBy is the administrator who issued the pairing code, when it
+	// was created for this user by someone else.
+	PairedBy string `json:"pairedBy,omitempty"`
 }
 
 // Settings are instance-wide options edited by administrators.
@@ -199,6 +202,8 @@ type PairingCode struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 	// Link marks a code created as a shareable invite link (longer life).
 	Link bool `json:"link,omitempty"`
+	// IssuedBy is the administrator who created it for another user.
+	IssuedBy string `json:"issuedBy,omitempty"`
 }
 
 // Store guards Data with a RWMutex and persists every mutation.
@@ -571,6 +576,12 @@ func (d *Data) DropDevices(userID string) {
 		}
 	}
 	d.Devices = out
+	d.DropPairingCodes(userID)
+}
+
+// DropPairingCodes removes the pending pairing codes and links of a user
+// (already paired devices are kept).
+func (d *Data) DropPairingCodes(userID string) {
 	pc := d.PairingCodes[:0]
 	for _, x := range d.PairingCodes {
 		if x.UserID != userID {

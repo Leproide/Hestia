@@ -189,6 +189,7 @@
     <string name="update_available_text">Scaricare e installare ora la nuova versione? Liste e accesso restano invariati.</string>
     <string name="update_install">Aggiorna</string>
     <string name="update_later">Non ora</string>
+    <string name="update_changed">La versione disponibile è cambiata: controllala e riprova.</string>
     <string name="update_none">Nessun aggiornamento disponibile.</string>
     <string name="update_failed">Aggiornamento non completato. Riprova più tardi.</string>
     <string name="update_allow_install">Consenti a Hestia di installare app, poi tocca di nuovo Aggiorna.</string>

@@ -439,6 +439,9 @@ func (s *Server) handleAdminResetMFA(w http.ResponseWriter, r *http.Request) {
 		}
 		u.MFA = nil
 		d.DropSessions(u.ID)
+		// Account recovery: codes and links issued before it no longer work
+		// (paired devices are kept; revoke them from the same page).
+		d.DropPairingCodes(u.ID)
 		return nil
 	})
 	if err != nil {
@@ -468,6 +471,8 @@ type deviceView struct {
 	CreatedAt time.Time `json:"createdAt"`
 	LastSeen  time.Time `json:"lastSeen"`
 	LastIP    string    `json:"lastIp"`
+	// PairedBy: username of the administrator who issued the code.
+	PairedBy string `json:"pairedBy,omitempty"`
 }
 
 func (s *Server) accessOf(uid string, cur session) map[string]any {
@@ -476,6 +481,15 @@ func (s *Server) accessOf(uid string, cur session) map[string]any {
 	invites := []inviteView{}
 	now := s.now()
 	s.st.Read(func(d *store.Data) {
+		nameOf := func(id string) string {
+			if id == "" {
+				return ""
+			}
+			if u := d.UserByID(id); u != nil {
+				return u.Username
+			}
+			return "?" // the administrator was deleted since
+		}
 		for _, se := range d.Sessions {
 			if se.UserID == uid && now.Before(se.ExpiresAt) {
 				sessions = append(sessions, sessionView{ID: se.ID, Current: se.ID == cur.sessionID && cur.sessionID != "",
@@ -485,12 +499,14 @@ func (s *Server) accessOf(uid string, cur session) map[string]any {
 		for _, dv := range d.Devices {
 			if dv.UserID == uid {
 				devices = append(devices, deviceView{ID: dv.ID, Current: dv.ID == cur.deviceID && cur.deviceID != "",
-					Name: dv.Name, Platform: dv.Platform, CreatedAt: dv.CreatedAt, LastSeen: dv.LastSeen, LastIP: dv.LastIP})
+					Name: dv.Name, Platform: dv.Platform, CreatedAt: dv.CreatedAt, LastSeen: dv.LastSeen, LastIP: dv.LastIP,
+					PairedBy: nameOf(dv.PairedBy)})
 			}
 		}
 		for _, pc := range d.PairingCodes {
 			if pc.UserID == uid && now.Before(pc.ExpiresAt) {
-				invites = append(invites, inviteView{ID: pairing.ID(pc.Digest), Link: pc.Link, CreatedAt: pc.CreatedAt, ExpiresAt: pc.ExpiresAt})
+				invites = append(invites, inviteView{ID: pairing.ID(pc.Digest), Link: pc.Link, CreatedAt: pc.CreatedAt, ExpiresAt: pc.ExpiresAt,
+					IssuedBy: nameOf(pc.IssuedBy)})
 			}
 		}
 	})
@@ -506,6 +522,7 @@ type inviteView struct {
 	Link      bool      `json:"link"`
 	CreatedAt time.Time `json:"createdAt"`
 	ExpiresAt time.Time `json:"expiresAt"`
+	IssuedBy  string    `json:"issuedBy,omitempty"`
 }
 
 func (s *Server) handleMyAccess(w http.ResponseWriter, r *http.Request) {
@@ -635,15 +652,36 @@ func (s *Server) handleAdminRevokeDevice(w http.ResponseWriter, r *http.Request)
 
 // ---- pairing ----
 
+// pairingInput: optional {"hours": 12|24|48|72} for a shareable invite link
+// instead of the 10-minute QR code (no body = QR code, older clients). An
+// administrator creating one for someone else also confirms with password
+// and second factor.
+type pairingInput struct {
+	Hours    int    `json:"hours"`
+	Password string `json:"password"`
+	Code     string `json:"code"`
+}
+
 func (s *Server) handleNewPairing(w http.ResponseWriter, r *http.Request) {
-	s.newPairing(w, r, currentSession(r).userID)
+	var in pairingInput
+	if r.ContentLength != 0 && !decode(w, r, &in) {
+		return
+	}
+	s.newPairing(w, currentSession(r).userID, "", in.Hours)
 }
 
 // handleAdminNewPairing: an administrator creates a QR code or a pairing
 // link for another user (e.g. to set up a family member's phone). The
 // resulting device appears in that user's own list and can be revoked there.
+// It creates a credential for another account (possibly an administrator):
+// the admin confirms with password and second factor, and the issuer is
+// recorded on the code and on the device it pairs.
 func (s *Server) handleAdminNewPairing(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	var in pairingInput
+	if !decode(w, r, &in) {
+		return
+	}
 	active, found := false, false
 	if validID(id) {
 		s.st.Read(func(d *store.Data) {
@@ -660,30 +698,36 @@ func (s *Server) handleAdminNewPairing(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "user_inactive")
 		return
 	}
-	s.newPairing(w, r, id)
+	if in.Hours != 0 && !pairing.LinkHours[in.Hours] {
+		writeErr(w, http.StatusBadRequest, "invalid_duration")
+		return
+	}
+	me := currentSession(r).userID
+	if st, code := s.reauth(me, in.Password, in.Code); code != "" {
+		writeErr(w, st, code)
+		return
+	}
+	issuer := me
+	if id == me {
+		issuer = ""
+	}
+	s.newPairing(w, id, issuer, in.Hours)
 }
 
 func (s *Server) handleAdminCancelPairing(w http.ResponseWriter, r *http.Request) {
 	s.cancelPairing(w, r.PathValue("id"), r.PathValue("pid"))
 }
 
-// newPairing creates a pending code for uid and answers with it.
-func (s *Server) newPairing(w http.ResponseWriter, r *http.Request, uid string) {
-	// Optional body {"hours": 12|24|48|72}: a shareable invite link instead
-	// of the 10-minute QR code. No body = QR code (older clients).
-	var in struct {
-		Hours int `json:"hours"`
-	}
-	if r.ContentLength != 0 && !decode(w, r, &in) {
-		return
-	}
+// newPairing creates a pending code for uid (hours 0 = QR code) and answers
+// with it. issuedBy is the administrator creating it for someone else.
+func (s *Server) newPairing(w http.ResponseWriter, uid, issuedBy string, hours int) {
 	ttl, link := pairing.TTL, false
-	if in.Hours != 0 {
-		if !pairing.LinkHours[in.Hours] {
+	if hours != 0 {
+		if !pairing.LinkHours[hours] {
 			writeErr(w, http.StatusBadRequest, "invalid_duration")
 			return
 		}
-		ttl, link = time.Duration(in.Hours)*time.Hour, true
+		ttl, link = time.Duration(hours)*time.Hour, true
 	}
 	var server string
 	s.st.Read(func(d *store.Data) { server = d.Settings.PublicURL })
@@ -698,7 +742,10 @@ func (s *Server) newPairing(w http.ResponseWriter, r *http.Request, uid string) 
 	}
 	now := s.now()
 	err = s.st.Update(func(d *store.Data) error {
-		if err := pairing.Add(d, uid, digest, now, ttl, link); err != nil {
+		switch err := pairing.Add(d, uid, digest, now, ttl, link, issuedBy); {
+		case errors.Is(err, pairing.ErrUser):
+			return fail(http.StatusConflict, "user_inactive")
+		case err != nil:
 			return fail(http.StatusTooManyRequests, "too_many_pairing_codes")
 		}
 		return nil
@@ -788,10 +835,11 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		if digest == "" {
 			return fail(http.StatusUnauthorized, "invalid_pairing_code")
 		}
-		uid, ok := pairing.Take(d, digest, now)
+		pc, ok := pairing.Take(d, digest, now)
 		if !ok {
 			return fail(http.StatusUnauthorized, "invalid_pairing_code")
 		}
+		uid := pc.UserID
 		u := d.UserByID(uid)
 		if u == nil || !u.Active {
 			return fail(http.StatusUnauthorized, "invalid_pairing_code")
@@ -807,7 +855,7 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		}
 		devID = auth.NewID()
 		d.Devices = append(d.Devices, &store.Device{ID: devID, UserID: uid, Name: name, Platform: platform,
-			Digest: tokDigest, CreatedAt: now, LastSeen: now, LastIP: ip})
+			Digest: tokDigest, CreatedAt: now, LastSeen: now, LastIP: ip, PairedBy: pc.IssuedBy})
 		out, server = toFull(u), d.Settings.PublicURL
 		return nil
 	})

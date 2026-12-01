@@ -78,7 +78,10 @@ fi
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-dl() { curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --max-time 600 -o "$2" "$1"; }
+# Upper bounds for what is downloaded and unpacked before the signature is
+# checked (a real package is about 12 MB, 10 files, 30 MB unpacked).
+MAX_ZIP=$((64 * 1024 * 1024)) MAX_ENTRIES=64 MAX_FILE=$((64 * 1024 * 1024)) MAX_TOTAL=$((192 * 1024 * 1024))
+dl() { curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --max-time 600 --max-filesize "${3:-$MAX_ZIP}" -o "$2" "$1"; }
 
 # Trusted key: --pubkey, else the one embedded in this script.
 if [[ -n "$pubfile" ]]; then
@@ -96,7 +99,7 @@ openssl pkey -pubin -inform DER -in "$work/pub.der" -out "$work/pub.pem" 2>/dev/
 
 if [[ -z "$HESTIA_VERSION" ]]; then
   api="https://api.github.com/repos/${HESTIA_REPO#https://github.com/}/releases/latest"
-  dl "$api" "$work/latest.json" || die "cannot read the latest release from $api"
+  dl "$api" "$work/latest.json" 1048576 || die "cannot read the latest release from $api"
   HESTIA_VERSION="$(sed -nE 's/.*"tag_name": *"v?([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' "$work/latest.json" | head -n1)"
 fi
 [[ "$HESTIA_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "invalid version '$HESTIA_VERSION'"
@@ -104,11 +107,54 @@ fi
 step "Downloading Hestia $HESTIA_VERSION"
 zip="$work/hestia-$HESTIA_VERSION.zip"
 dl "$HESTIA_REPO/releases/download/v$HESTIA_VERSION/hestia-$HESTIA_VERSION.zip" "$zip" || die "download failed"
+(( $(stat -c %s "$zip") <= MAX_ZIP )) || die "the package is too large"
 info "$(sha256sum "$zip" | cut -c1-64)  hestia-$HESTIA_VERSION.zip"
 
 step "Verifying the package (key $keyid)"
+# unzip never writes to disk here. The archive is listed first and only
+# plain files with safe, unique names and bounded sizes are copied out one
+# by one, as the unprivileged "nobody" account when it exists: no links,
+# devices or paths outside the package directory, whatever the archive
+# contains. The signature and every checksum are verified afterwards.
 pkg="$work/pkg"; mkdir -p "$pkg"
-unzip -q "$zip" -d "$pkg" || die "the archive is damaged"
+as_nobody=()
+if id nobody >/dev/null 2>&1 && command -v runuser >/dev/null; then
+  chmod 0711 "$work"; chmod 0644 "$zip"
+  as_nobody=(runuser -u nobody --)
+fi
+listing="$(unzip -Z -s "$zip" 2>/dev/null)" || die "the archive is damaged"
+# Header lines ("Archive:", "Zip file size:") and the summary line are skipped.
+entries="$(printf '%s\n' "$listing" | sed -n '3,$p' | sed '$d')"
+count=0 total=0
+declare -A seen=()
+while read -r perms _ _ size _ _ _ _ name rest; do
+  [[ -n "$perms" ]] || continue
+  [[ -z "$rest" ]] || die "unexpected entry in the archive: $name $rest"
+  count=$((count + 1))
+  (( count <= MAX_ENTRIES )) || die "the archive has too many entries"
+  [[ "$name" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*/?$ ]] || die "unsafe name in the archive: $name"
+  [[ "/$name/" != *"/../"* && "/$name/" != *"/./"* ]] || die "unsafe name in the archive: $name"
+  key="${name%/}"
+  [[ -z "${seen[$key]:-}" ]] || die "duplicate entry in the archive: $name"
+  seen[$key]=1
+  case "$perms" in
+    d*) [[ "$name" == */ ]] || die "unexpected entry in the archive: $name"
+        mkdir -p "$pkg/$key" ;;
+    -*) [[ "$name" != */ && "$size" =~ ^[0-9]+$ ]] || die "unexpected entry in the archive: $name"
+        (( size <= MAX_FILE )) || die "file too large in the archive: $name"
+        total=$((total + size))
+        (( total <= MAX_TOTAL )) || die "the archive is too large once unpacked"
+        mkdir -p "$pkg/$(dirname "$key")"
+        # At most the declared size (+1 byte, to detect a lying header).
+        "${as_nobody[@]}" unzip -p "$zip" "$key" 2>/dev/null | head -c $((size + 1)) > "$pkg/$key" \
+          || die "the archive is damaged"
+        [[ $(stat -c %s "$pkg/$key") -eq $size ]] || die "the archive is damaged: $name"
+        if [[ "${perms:3:1}" == x ]]; then chmod 0755 "$pkg/$key"; else chmod 0644 "$pkg/$key"; fi ;;
+    *)  die "links and special files are not accepted in the package: $name" ;;
+  esac
+done <<< "$entries"
+(( count > 0 && count == $(unzip -Z1 "$zip" 2>/dev/null | wc -l) )) || die "the archive is damaged"
+[[ -z "$(find "$pkg" ! -type f ! -type d -print -quit)" ]] || die "unexpected file type in the package"
 [[ -f "$pkg/manifest.json" && -f "$pkg/manifest.sig" ]] || die "the package is not signed"
 sed -nE 's/.*"sig":"([A-Za-z0-9+\/=]+)".*/\1/p' "$pkg/manifest.sig" | base64 -d > "$work/sig" 2>/dev/null || die "manifest.sig unreadable"
 [[ $(stat -c %s "$work/sig") -eq 64 ]] || die "manifest.sig unreadable"
@@ -125,8 +171,7 @@ cmp -s "$work/have" "$work/want" || die "the package contains files that are not
 grep -qE "\"version\": \"$HESTIA_VERSION\"" "$pkg/manifest.json" || die "the package is not version $HESTIA_VERSION"
 info "checksums: OK"
 
-cp "$work/update.pub" "$pkg/.trusted.pub"
 step "Starting the installer"
 # install.sh re-checks the signature with the same key and pins it in
 # /etc/hestia/update.pub for future web updates from $HESTIA_REPO.
-bash "$pkg/install.sh" --pubkey "$pkg/.trusted.pub" "${pass[@]}"
+bash "$pkg/install.sh" --pubkey "$work/update.pub" "${pass[@]}"

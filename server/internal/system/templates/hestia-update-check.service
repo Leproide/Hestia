@@ -2,7 +2,7 @@
 # repository URL is set in the web UI).
 [Unit]
 Description=Hestia release check
-After=network-online.target
+After=network-online.target hestia-update-recover.service
 Wants=network-online.target
 
 [Service]

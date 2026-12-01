@@ -33,6 +33,7 @@ import io.github.leproide.hestia.data.AppUpdater
 import io.github.leproide.hestia.data.Prefs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDate
@@ -99,26 +100,42 @@ class UpdateState(private val prefs: Prefs, private val app: AppState) {
         }
         checking = true
         try {
-            val rel = withContext(Dispatchers.IO) {
-                val server = app.serverVersion()
-                if (server != null) AppUpdater.forVersion(server) else AppUpdater.latest()
+            // Leftovers of an interrupted or refused download.
+            if (!installing) withContext(Dispatchers.IO) { AppUpdater.cleanup(updatesDir(ctx)) }
+            val origin = app.serverUrl
+            val rel = withContext(Dispatchers.IO) { target(ctx) }
+            if (app.serverUrl != origin) {
+                // Paired to another server meanwhile: this answer is not valid.
+                available = null
+                return
             }
             prefs.updateLastCheck = now
-            if (rel != null && AppUpdater.isNewer(rel.version, currentVersion(ctx))) {
-                available = rel
-                showDialog = true
-            } else {
-                available = null
-                if (manual) app.message = UiMessage(R.string.update_none)
-            }
+            available = rel
+            if (rel != null) showDialog = true
+            else if (manual) app.message = UiMessage(R.string.update_none)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
+            // Never keep an older proposal after a failed check.
+            available = null
             if (manual) app.message = UiMessage(R.string.update_failed)
         } finally {
             checking = false
         }
     }
+
+    /**
+     * The release to offer now, or null (blocking): the version of the
+     * paired server if it is newer than the app; GitHub's latest release for
+     * servers older than 2.0.8 and for an app that is not paired.
+     */
+    private fun target(ctx: Context): AppUpdater.Release? {
+        val server = app.serverVersion()
+        val rel = if (server != null) AppUpdater.forVersion(server) else AppUpdater.latest()
+        return rel?.takeIf { AppUpdater.isNewer(it.version, currentVersion(ctx)) }
+    }
+
+    private fun updatesDir(ctx: Context) = File(ctx.cacheDir, "updates")
 
     /** "Not now": no automatic reminder until tomorrow (Settings can still install it). */
     fun later() {
@@ -147,17 +164,29 @@ class UpdateState(private val prefs: Prefs, private val app: AppState) {
         if (installing) return
         installing = true
         app.message = UiMessage(R.string.update_downloading)
+        val dir = updatesDir(ctx)
         try {
+            // The proposal may be stale (other server paired, server updated
+            // or rolled back since): ask again right before installing.
+            val fresh = withContext(Dispatchers.IO) { target(ctx) }
+            if (fresh == null || fresh.version != rel.version) {
+                available = fresh
+                app.message = UiMessage(if (fresh != null) R.string.update_changed else R.string.update_none)
+                return
+            }
             withContext(Dispatchers.IO) {
-                val apk = AppUpdater.download(File(ctx.cacheDir, "updates"), rel)
-                AppUpdater.checkArchive(ctx, apk, rel.version)
-                AppUpdater.install(ctx, apk)
+                val apk = AppUpdater.download(dir, fresh)
+                AppUpdater.checkArchive(ctx, apk, fresh.version)
+                AppUpdater.install(ctx, apk) // deletes the APK once handed over
             }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             app.message = UiMessage(R.string.update_failed)
         } finally {
+            // Nothing is kept in the cache: the system installer has its own
+            // copy, and a refused or partial download is useless.
+            withContext(NonCancellable + Dispatchers.IO) { AppUpdater.cleanup(dir) }
             installing = false
         }
     }

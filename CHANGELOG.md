@@ -2,6 +2,20 @@
 
 Author: https://github.com/Leproide — License: GPL-3.0
 
+## 2.0.10
+
+Security review fixes.
+
+- Installer (`get-hestia.sh`): the package is no longer unpacked with `unzip` as root before its signature is checked. The archive is listed first and only plain files with safe, unique names are copied out one by one, with limits on download size, number of entries and unpacked size; links, special files and paths outside the package are refused. Decompression runs as `nobody`.
+- Updates: a rollback reads the whole backup (including the gzip checksum) before removing anything, so a damaged backup can no longer leave a half-removed installation.
+- Updates: the boot recovery no longer skips an interrupted update when a release check holds the updater lock at boot; it waits for it (it still never waits for the updater that is starting the service). The check and helper units start after the recovery. An unreadable journal is an error, not "no journal".
+- Web: the *Install uploaded* button keeps the version and digest of the package uploaded from that page, so a refresh or another administrator's upload cannot change what it installs.
+- Pairing for another user asks the administrator's password (and second factor); the administrator is recorded on the code and on the paired device and shown in the lists. The user is re-checked in the same store update that saves the code (no orphan code after a concurrent delete or deactivation).
+- Resetting a user's password or second factor cancels their pending pairing codes and links (paired devices are kept).
+- Restore: an archive whose master key cannot decrypt the users' second factor is refused before anything is replaced.
+- Android: an update proposal is re-checked right before installing and dropped when the check fails or the paired server changes; downloaded APKs are deleted after the hand-over to the system installer and after any failure.
+- CI: the release fails if the APK's package name, version or signing certificate (`android/release-cert.sha256`) differ from what is expected.
+
 ## 2.0.9
 
 - Web: after an update the *System* page no longer offers to install the version that is already running (the last check was compared with the previous version).
