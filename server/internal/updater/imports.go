@@ -30,6 +30,7 @@ import (
 	"strconv"
 	"syscall"
 
+	"github.com/Leproide/Hestia/server/internal/auth"
 	"github.com/Leproide/Hestia/server/internal/secret"
 	"github.com/Leproide/Hestia/server/internal/store"
 	"github.com/Leproide/Hestia/server/internal/system"
@@ -96,6 +97,13 @@ func ValidateStaged(dir string) error {
 	}
 	if err := d.Validate(); err != nil {
 		return fmt.Errorf("data rejected: %w", err)
+	}
+	// Every password hash must be one the login can read: otherwise a
+	// restored account (possibly the only administrator) could not sign in.
+	for _, u := range d.Users {
+		if u != nil && !auth.ValidHash(u.PassHash) {
+			return fmt.Errorf("the password of %q is stored in a format this version cannot verify", u.Username)
+		}
 	}
 	// The master key must be the one that encrypted this data: otherwise the
 	// second factor of every enrolled user would stop working after the

@@ -144,6 +144,15 @@ class AppState(private val prefs: Prefs) {
 
     private fun api(): Api = Api(serverUrl, token)
 
+    /**
+     * Changes every time the app is paired, unpaired or signed out: work
+     * started for one pairing (an update download, for example) checks it
+     * before acting, so it is never applied to another server.
+     */
+    @Volatile
+    var pairingGeneration: Long = 0L
+        private set
+
     // ---- navigation ----
 
     fun navigate(s: Screen) {
@@ -215,6 +224,7 @@ class AppState(private val prefs: Prefs) {
     private fun dropSession() {
         token = null
         prefs.token = null
+        pairingGeneration++
         me = null
         lists = emptyList(); listsEtag = null
         detail = null; detailEtag = null
@@ -267,6 +277,7 @@ class AppState(private val prefs: Prefs) {
         prefs.serverUrl = base
         token = res.first
         prefs.token = res.first
+        pairingGeneration++
         lastUsername = res.second.username
         prefs.lastUsername = res.second.username
         pendingPair = null

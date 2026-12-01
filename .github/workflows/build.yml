@@ -140,9 +140,11 @@ jobs:
           [ "$pkg" = "io.github.leproide.hestia" ] || { echo "unexpected package name: $pkg"; exit 1; }
           [ "$apkver" = "$VERSION" ] || { echo "APK versionName $apkver does not match $VERSION"; exit 1; }
           want=$(tr -d '[:space:]' < release-cert.sha256)
-          got=$("$apksigner" verify --print-certs "$apk" | sed -nE 's/^Signer #1 certificate SHA-256 digest: ([0-9a-f]{64})$/\1/p')
-          signers=$("$apksigner" verify --print-certs "$apk" | grep -c '^Signer #[0-9]* certificate SHA-256 digest:')
-          [ "$signers" = 1 ] && [ "$got" = "$want" ] || { echo "APK signer $got does not match android/release-cert.sha256 ($want)"; exit 1; }
+          # apksigner prints one line per signing scheme ("V2 Signer: ...",
+          # "Signer #1 ...", depending on its version): every certificate
+          # digest it lists must be the expected one, and there must be one.
+          certs=$("$apksigner" verify --print-certs "$apk" | sed -nE 's/.*certificate SHA-256 digest: ([0-9a-f]{64})$/\1/p' | sort -u)
+          [ -n "$certs" ] && [ "$certs" = "$want" ] || { echo "APK signer(s) [$certs] do not match android/release-cert.sha256 ($want)"; exit 1; }
           cp "$apk" "$RUNNER_TEMP/hestia-android-$VERSION.apk"
 
       - name: Stage release files (explicit list)

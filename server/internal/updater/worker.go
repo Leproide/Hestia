@@ -33,6 +33,7 @@ package updater
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -373,7 +374,7 @@ func (w *Worker) HandleRequests() error {
 	b, _ := os.ReadFile(tmp)
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil || len(req.ID) > 64 || len(req.By) > 64 || len(req.SHA256) > 64 {
+	if err := dec.Decode(&req); err != nil || len(req.ID) > 64 || len(req.By) > 64 || len(req.SHA256) > 64 || len(req.Version) > 32 {
 		_ = os.Remove(reqPath)
 		w.finish("failed", "invalid request")
 		return errors.New("invalid request")
@@ -395,7 +396,7 @@ func (w *Worker) HandleRequests() error {
 		w.finish("done", "")
 		return nil
 	case "install-remote":
-		return w.installRemote()
+		return w.installRemote(req.Version)
 	case "install-upload":
 		w.start("install", w.Version, "")
 		dst := filepath.Join(w.P.WorkDir(), "upload.zip")
@@ -410,7 +411,7 @@ func (w *Worker) HandleRequests() error {
 			w.finish("failed", msg)
 			return errors.New(msg)
 		}
-		return w.handover(dst)
+		return w.handover(dst, "") // the digest the admin confirmed pins the upload
 	case "import":
 		return w.importStaged()
 	default:
@@ -564,7 +565,10 @@ func (w *Worker) check() error {
 	return nil
 }
 
-func (w *Worker) installRemote() error {
+// installRemote installs the latest release. want is the version the admin
+// confirmed ("" only for older requests): if the latest release is another
+// one by now, nothing is installed and the admin has to confirm again.
+func (w *Worker) installRemote(want string) error {
 	w.start("install", w.Version, "")
 	w.step("checking the repository", 5)
 	if err := w.check(); err != nil {
@@ -577,6 +581,11 @@ func (w *Worker) installRemote() error {
 		if av.Error != "" {
 			msg = av.Error
 		}
+		w.finish("failed", msg)
+		return errors.New(msg)
+	}
+	if want != "" && av.Version != want {
+		msg := fmt.Sprintf("the latest release is now %s, not the confirmed %s: check again and confirm", av.Version, want)
 		w.finish("failed", msg)
 		return errors.New(msg)
 	}
@@ -604,13 +613,13 @@ func (w *Worker) installRemote() error {
 		w.finish("failed", "download failed or package too large")
 		return errors.New("download failed")
 	}
-	return w.handover(dst)
+	return w.handover(dst, av.Version)
 }
 
 // handover verifies the package with the installed code, extracts the new
 // binary and execs its "update-apply". This command line is a stable
 // contract between versions: update-apply --package <zip> --from <version>.
-func (w *Worker) handover(pkgPath string) error {
+func (w *Worker) handover(pkgPath, want string) error {
 	w.step("verifying signature and checksums", 20)
 	keys, err := release.LoadTrusted(w.P.UpdatePub())
 	if err != nil {
@@ -624,6 +633,12 @@ func (w *Worker) handover(pkgPath string) error {
 	}
 	ver := pkg.Manifest.Version
 	w.status.To = ver
+	if want != "" && ver != want {
+		pkg.Close()
+		msg := fmt.Sprintf("the package is version %s, expected %s", ver, want)
+		w.finish("failed", msg)
+		return errors.New(msg)
+	}
 	if version.Compare(ver, w.Version) <= 0 {
 		pkg.Close()
 		msg := fmt.Sprintf("package %s is not newer than the installed %s", ver, w.Version)
@@ -781,7 +796,7 @@ func (w *Worker) Transact(t Txn) error {
 		w.finish("failed", msg)
 		return errors.New(msg)
 	}
-	backup := filepath.Join(w.P.BackupDir(), fmt.Sprintf("%s-%s-%s.tar.gz", time.Now().UTC().Format("20060102-150405"), t.Action, safeName(t.From)))
+	backup := filepath.Join(w.P.BackupDir(), BackupName(time.Now(), t.Action+"-"+safeName(t.From)))
 	j := journal{State: "backup", Action: t.Action, From: t.From, To: t.To, Backup: backup, StartedAt: time.Now().UTC()}
 	if err := w.writeJournal(j); err != nil {
 		w.finish("failed", err.Error())
@@ -801,7 +816,8 @@ func (w *Worker) Transact(t Txn) error {
 		err = createBackup(w.P.Root, backup, t.From, t.Action, targets)
 	}
 	if err != nil {
-		os.Remove(backup)
+		// createBackup removes its own partial file; never remove a file
+		// this transaction did not create.
 		os.Remove(w.P.Journal())
 		_, _ = w.Run.Run("systemctl", "start", "hestia.service")
 		w.finish("failed", "backup failed, nothing changed: "+err.Error())
@@ -951,18 +967,37 @@ func (w *Worker) rollback(backup string, cause error, boot bool) error {
 	return cause
 }
 
+// BackupName is a unique, chronologically sortable backup file name:
+// UTC time to the microsecond plus a random suffix, so two operations in
+// the same second never share (or delete) a file.
+func BackupName(now time.Time, what string) string {
+	var r [4]byte
+	_, _ = rand.Read(r[:])
+	return fmt.Sprintf("%s-%s-%s.tar.gz", now.UTC().Format("20060102-150405.000000"), what, hex.EncodeToString(r[:]))
+}
+
+// PreImportPrefix marks the copies taken by the "import" command.
+const PreImportPrefix = "pre-import-"
+
+// pruneBackups keeps the newest KeepBackups of each family separately:
+// update/restore snapshots (named by time) and pre-import copies, so a
+// series of imports can never push out the snapshot of the last update.
 func (w *Worker) pruneBackups() {
 	ents, _ := os.ReadDir(w.P.BackupDir())
-	var names []string
+	fam := map[bool][]string{}
 	for _, e := range ents {
-		if strings.HasSuffix(e.Name(), ".tar.gz") {
-			names = append(names, e.Name())
+		n := e.Name()
+		if e.Type().IsRegular() && strings.HasSuffix(n, ".tar.gz") {
+			pre := strings.HasPrefix(n, PreImportPrefix)
+			fam[pre] = append(fam[pre], n)
 		}
 	}
-	sort.Strings(names)
-	for len(names) > KeepBackups {
-		os.Remove(filepath.Join(w.P.BackupDir(), names[0]))
-		names = names[1:]
+	for _, names := range fam {
+		sort.Strings(names) // names start with the UTC time
+		for len(names) > KeepBackups {
+			os.Remove(filepath.Join(w.P.BackupDir(), names[0]))
+			names = names[1:]
+		}
 	}
 }
 

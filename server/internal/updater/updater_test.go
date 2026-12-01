@@ -26,7 +26,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Leproide/Hestia/server/internal/auth"
+	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -365,7 +368,7 @@ func exportArchive(t *testing.T, e *env, pw string, mutate func(d *store.Data)) 
 	dir := t.TempDir()
 	st, _ := store.Open(filepath.Join(dir, "data.json"))
 	st.Update(func(d *store.Data) error {
-		d.Users = append(d.Users, &store.User{ID: "fedcba9876543210fedcba9876543210", Username: "imported", PassHash: "x", Active: true, IsAdmin: true})
+		d.Users = append(d.Users, &store.User{ID: "fedcba9876543210fedcba9876543210", Username: "imported", PassHash: validHash, Active: true, IsAdmin: true})
 		if mutate != nil {
 			mutate(d)
 		}
@@ -436,7 +439,7 @@ func TestAdoptLegacy(t *testing.T) {
 	os.WriteFile(root+"/etc/letsencrypt/live/hestia.example.org/fullchain.pem", []byte("c"), 0o644)
 	os.WriteFile(root+"/etc/letsencrypt/live/hestia.example.org/privkey.pem", []byte("k"), 0o600)
 	system.SetEnv(p.EnvFile(), map[string]string{"HESTIA_LISTEN": freePort(t), "HESTIA_DATA": "/var/lib/hestia/data.json"})
-	os.WriteFile(p.DataFile(), []byte(`{"schema":1,"users":[{"id":"aa","username":"mauro","displayName":"Mauro","passHash":"x","isAdmin":true,"active":true,"createdAt":"2026-11-01T10:00:00Z"}],"sessions":[],"lists":[]}`), 0o600)
+	os.WriteFile(p.DataFile(), []byte(`{"schema":1,"users":[{"id":"aa","username":"mauro","displayName":"Mauro","passHash":"`+validHash+`","isAdmin":true,"active":true,"createdAt":"2026-11-01T10:00:00Z"}],"sessions":[],"lists":[]}`), 0o600)
 
 	sd := &fakeSystemd{p: p, t: t}
 	t.Cleanup(func() { sd.mu.Lock(); sd.stopLocked(); sd.mu.Unlock() })
@@ -620,11 +623,11 @@ func TestValidateStagedDecodes(t *testing.T) {
 	if err := ValidateStaged(dir); err == nil {
 		t.Fatal("data without an administrator accepted")
 	}
-	os.WriteFile(filepath.Join(dir, "data.json"), []byte(`{"schema":2,"users":[{"id":"0123456789abcdef0123456789abcdef","username":"a","passHash":"x","isAdmin":true,"active":true}],"lists":[{"id":"fedcba9876543210fedcba9876543210","ownerId":"ffffffffffffffffffffffffffffffff","items":[]}]}`), 0o600)
+	os.WriteFile(filepath.Join(dir, "data.json"), []byte(`{"schema":2,"users":[{"id":"0123456789abcdef0123456789abcdef","username":"a","passHash":"`+validHash+`","isAdmin":true,"active":true}],"lists":[{"id":"fedcba9876543210fedcba9876543210","ownerId":"ffffffffffffffffffffffffffffffff","items":[]}]}`), 0o600)
 	if err := ValidateStaged(dir); err == nil {
 		t.Fatal("orphan list accepted")
 	}
-	os.WriteFile(filepath.Join(dir, "data.json"), []byte(`{"schema":2,"users":[{"id":"0123456789abcdef0123456789abcdef","username":"a","passHash":"x","isAdmin":true,"active":true}]}`), 0o600)
+	os.WriteFile(filepath.Join(dir, "data.json"), []byte(`{"schema":2,"users":[{"id":"0123456789abcdef0123456789abcdef","username":"a","passHash":"`+validHash+`","isAdmin":true,"active":true}]}`), 0o600)
 	if err := ValidateStaged(dir); err != nil {
 		t.Fatal(err)
 	}
@@ -907,7 +910,7 @@ func TestValidateStagedMasterKeyMatchesData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data := `{"schema":2,"users":[{"id":"` + id + `","username":"a","passHash":"x","isAdmin":true,"active":true,` +
+	data := `{"schema":2,"users":[{"id":"` + id + `","username":"a","passHash":"` + validHash + `","isAdmin":true,"active":true,` +
 		`"mfa":{"enabled":true,"secretEnc":"` + enc + `"}}]}`
 	os.WriteFile(filepath.Join(dir, "data.json"), []byte(data), 0o600)
 	os.WriteFile(filepath.Join(dir, "master.key"), good, 0o600)
@@ -917,5 +920,100 @@ func TestValidateStagedMasterKeyMatchesData(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "master.key"), bytes.Repeat([]byte{8}, 32), 0o600)
 	if err := ValidateStaged(dir); err == nil {
 		t.Fatal("master key of another instance accepted")
+	}
+}
+
+type fakeRelease struct{ tag string }
+
+func (f fakeRelease) RoundTrip(r *http.Request) (*http.Response, error) {
+	body := `{"tag_name":"v` + f.tag + `","body":"","html_url":"https://github.com/x/y/releases/v` + f.tag + `","assets":[{"name":"hestia-` + f.tag + `.zip","browser_download_url":"https://github.com/x/y/releases/download/v` + f.tag + `/hestia-` + f.tag + `.zip","size":10}]}`
+	if !strings.Contains(r.URL.Path, "/releases/latest") {
+		return &http.Response{StatusCode: 404, Body: io.NopCloser(strings.NewReader("")), Header: http.Header{}, Request: r}, nil
+	}
+	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}, Request: r}, nil
+}
+
+// The admin confirmed one version; a release published in between is not
+// installed in its place.
+func TestInstallRemoteKeepsConfirmedVersion(t *testing.T) {
+	e := newInstall(t)
+	// The running 2.0.0 service holds the store: set the repository in the
+	// file directly (the worker only reads it).
+	raw, err := os.ReadFile(e.p.DataFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	set, _ := doc["settings"].(map[string]any)
+	if set == nil {
+		set = map[string]any{}
+	}
+	set["repoUrl"] = "https://github.com/x/y"
+	doc["settings"] = set
+	raw, _ = json.Marshal(doc)
+	os.WriteFile(e.p.DataFile(), raw, 0o600)
+	w := e.worker("2.0.0")
+	w.HTTP = &http.Client{Transport: fakeRelease{tag: "2.2.0"}}
+	if err := w.begin(); err != nil {
+		t.Fatal(err)
+	}
+	defer w.end()
+	err = w.installRemote("2.1.0")
+	if err == nil || !strings.Contains(err.Error(), "not the confirmed 2.1.0") {
+		t.Fatalf("installed a version the admin did not confirm: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(e.p.WorkDir(), "download.zip")); err == nil {
+		t.Fatal("downloaded anyway")
+	}
+}
+
+// validHash is a password hash the login accepts (for staged-data tests).
+var validHash = func() string {
+	h, err := auth.HashPassword("a-test-password-1")
+	if err != nil {
+		panic(err)
+	}
+	return h
+}()
+
+// A record the login cannot verify (here: the only administrator) is
+// refused before anything is replaced.
+func TestValidateStagedRejectsUnreadablePasswordHash(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "master.key"), bytes.Repeat([]byte{1}, 32), 0o600)
+	for _, h := range []string{"x", "pbkdf2-sha256$1$c2FsdA$a2V5", "bcrypt$whatever"} {
+		os.WriteFile(filepath.Join(dir, "data.json"), []byte(`{"schema":2,"users":[{"id":"0123456789abcdef0123456789abcdef","username":"a","passHash":"`+h+`","isAdmin":true,"active":true}]}`), 0o600)
+		if err := ValidateStaged(dir); err == nil {
+			t.Fatalf("hash %q accepted", h)
+		}
+	}
+}
+
+// Pre-import copies and update snapshots are kept separately: five imports
+// can never push out the snapshot of the update that just finished.
+func TestPruneBackupsPerFamily(t *testing.T) {
+	p := system.Paths{Root: t.TempDir()}
+	os.MkdirAll(p.BackupDir(), 0o700)
+	w := &Worker{P: p}
+	base := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	for i := 0; i < KeepBackups+2; i++ {
+		os.WriteFile(filepath.Join(p.BackupDir(), PreImportPrefix+BackupName(base.Add(time.Duration(i)*time.Hour), "data")), nil, 0o600)
+	}
+	// An update snapshot older than every import copy.
+	snap := BackupName(base.Add(-time.Hour), "update-2.0.9")
+	os.WriteFile(filepath.Join(p.BackupDir(), snap), nil, 0o600)
+	w.pruneBackups()
+	if _, err := os.Stat(filepath.Join(p.BackupDir(), snap)); err != nil {
+		t.Fatal("the update snapshot was removed by import copies")
+	}
+	ents, _ := os.ReadDir(p.BackupDir())
+	if len(ents) != KeepBackups+1 {
+		t.Fatalf("%d files kept, want %d", len(ents), KeepBackups+1)
+	}
+	if a, b := BackupName(base, "x"), BackupName(base, "x"); a == b {
+		t.Fatal("two backups in the same instant share a name")
 	}
 }

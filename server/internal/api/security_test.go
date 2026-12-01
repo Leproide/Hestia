@@ -380,6 +380,10 @@ func TestBackupAndUpdateEndpoints(t *testing.T) {
 	if code, _, _, _ := c.do("POST", "/api/admin/update/install", admin, map[string]string{"source": "upload", "password": "nope-nope-nope"}, nil); code != 403 {
 		t.Fatalf("install without password: %d", code)
 	}
+	// A remote install must name the version the admin saw.
+	if code, o, _, _ := c.do("POST", "/api/admin/update/install", admin, map[string]string{"source": "remote", "password": "admin-password-1"}, nil); code != 400 || o["error"] != "invalid_version" {
+		t.Fatalf("remote install without version: %d %v", code, o)
+	}
 	if code, _, _, _ := c.do("POST", "/api/admin/update/install", admin, map[string]string{"source": "upload", "sha256": up.SHA256, "password": "admin-password-1"}, nil); code != 202 {
 		t.Fatalf("install: %d", code)
 	}

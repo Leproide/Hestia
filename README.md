@@ -114,7 +114,7 @@ Build on Windows: `.\scripts\build-android.ps1 -DebugBuild`. Toolchain: AGP 9.5.
 
 ## Recovery
 
-- Lost admin password or phone *and* recovery codes (service stopped): `systemctl stop hestia; runuser -u hestia -- hestia-server reset-password NAME; systemctl start hestia` (also clears 2FA and web sessions).
+- Lost admin password or phone *and* recovery codes (service stopped): `systemctl stop hestia; runuser -u hestia -- hestia-server reset-password NAME; systemctl start hestia` (also clears 2FA, web sessions and pending pairing codes and links; paired apps are kept).
 - Update helper problem: `journalctl -u hestia-updater`, `/var/lib/hestia-updater/update.log`, backups in `/var/lib/hestia-updater/backups/` (root only).
 - Re-apply units and nginx site: `sudo bash install.sh --repair` or `hestia-server system apply --start`.
 

@@ -94,20 +94,37 @@ func HashPassword(pw string) (string, error) {
 		base64.RawStdEncoding.EncodeToString(key)), nil
 }
 
-// VerifyPassword checks pw against an encoded hash in constant time.
-func VerifyPassword(encoded, pw string) bool {
+// parseHash decodes an encoded hash; ok is false for any format the login
+// would refuse. Shared by VerifyPassword and ValidHash.
+func parseHash(encoded string) (iter int, salt, want []byte, ok bool) {
 	parts := strings.Split(encoded, "$")
 	if len(parts) != 4 || parts[0] != prefix {
-		return false
+		return 0, nil, nil, false
 	}
 	iter, err := strconv.Atoi(parts[1])
 	// Upper bound protects against a tampered data file causing huge CPU use.
 	if err != nil || iter < 10_000 || iter > 10_000_000 {
-		return false
+		return 0, nil, nil, false
 	}
 	salt, err1 := base64.RawStdEncoding.DecodeString(parts[2])
 	want, err2 := base64.RawStdEncoding.DecodeString(parts[3])
 	if err1 != nil || err2 != nil || len(want) == 0 || len(want) > 64 {
+		return 0, nil, nil, false
+	}
+	return iter, salt, want, true
+}
+
+// ValidHash reports whether encoded is a hash the login can verify (format
+// only: no password is needed).
+func ValidHash(encoded string) bool {
+	_, _, _, ok := parseHash(encoded)
+	return ok
+}
+
+// VerifyPassword checks pw against an encoded hash in constant time.
+func VerifyPassword(encoded, pw string) bool {
+	iter, salt, want, ok := parseHash(encoded)
+	if !ok {
 		return false
 	}
 	got, err := pbkdf2.Key(sha256.New, pw, salt, iter, len(want))

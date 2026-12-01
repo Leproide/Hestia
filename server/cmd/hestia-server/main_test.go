@@ -20,10 +20,15 @@
 package main
 
 import (
+	"bufio"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/Leproide/Hestia/server/internal/pairing"
+	"github.com/Leproide/Hestia/server/internal/store"
 	"github.com/Leproide/Hestia/server/internal/system"
 )
 
@@ -63,4 +68,73 @@ func TestBackupDataDirPermissions(t *testing.T) {
 	if ents, _ := os.ReadDir(q.BackupDir()); len(ents) != 0 {
 		t.Fatalf("partial backup left: %v", ents)
 	}
+}
+
+// A pre-import copy that cannot be read back completely must not remove the
+// current data: restoreDataDir checks and stages before replacing.
+func TestRestoreDataDirRefusesDamagedCopy(t *testing.T) {
+	p := system.Paths{Root: t.TempDir()}
+	os.MkdirAll(filepath.Join(p.DataDir(), "spool"), 0o700)
+	big := make([]byte, 512<<10)
+	for i := range big {
+		big[i] = byte(i*31 + i/7)
+	}
+	os.WriteFile(p.DataFile(), []byte(`{"schema":2}`), 0o600)
+	os.WriteFile(filepath.Join(p.DataDir(), "master.key"), big, 0o600)
+	bk, err := backupDataDir(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(bk)
+	cut := bk + ".cut.tar.gz"
+	os.WriteFile(cut, b[:len(b)/2], 0o600)
+	os.WriteFile(p.DataFile(), []byte("imported"), 0o600)
+	if err := restoreDataDir(p, cut); err == nil {
+		t.Fatal("damaged copy accepted")
+	}
+	if got, _ := os.ReadFile(p.DataFile()); string(got) != "imported" {
+		t.Fatalf("current data touched by a refused restore: %q", got)
+	}
+	if err := restoreDataDir(p, bk); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(p.DataFile()); string(got) != `{"schema":2}` {
+		t.Fatalf("not restored: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(p.DataDir(), "spool")); err != nil {
+		t.Fatal("spool removed")
+	}
+	if ents, _ := filepath.Glob(filepath.Join(filepath.Dir(p.DataDir()), ".hestia-restore-*")); len(ents) != 0 {
+		t.Fatalf("staging left behind: %v", ents)
+	}
+}
+
+// The console reset (lost access) also cancels pending pairing codes and
+// links, like the web resets; paired devices are kept.
+func TestCLIResetPasswordDropsPairingCodes(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "data.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	uid := "0123456789abcdef0123456789abcdef"
+	st.Update(func(d *store.Data) error {
+		d.Users = append(d.Users, &store.User{ID: uid, Username: "mauro", PassHash: "x", IsAdmin: true, Active: true})
+		d.Devices = append(d.Devices, &store.Device{ID: "fedcba9876543210fedcba9876543210", UserID: uid, Digest: "d"})
+		return pairing.Add(d, uid, "digest", time.Now(), 72*time.Hour, true, "")
+	})
+	old := stdin
+	stdin = bufio.NewReader(strings.NewReader("a-new-long-password\n"))
+	defer func() { stdin = old }()
+	if err := cliResetPassword(st, "mauro"); err != nil {
+		t.Fatal(err)
+	}
+	st.Read(func(d *store.Data) {
+		if len(d.PairingCodes) != 0 {
+			t.Fatal("pending pairing code survived the console reset")
+		}
+		if len(d.Devices) != 1 {
+			t.Fatal("paired device removed")
+		}
+	})
 }

@@ -114,7 +114,7 @@ Compilazione su Windows: `.\scripts\build-android.ps1 -DebugBuild`. Toolchain: A
 
 ## Ripristino
 
-- Password dell'admin persa, oppure telefono *e* codici di recupero persi (servizio fermo): `systemctl stop hestia; runuser -u hestia -- hestia-server reset-password NOME; systemctl start hestia` (azzera anche la 2FA e le sessioni web).
+- Password dell'admin persa, oppure telefono *e* codici di recupero persi (servizio fermo): `systemctl stop hestia; runuser -u hestia -- hestia-server reset-password NOME; systemctl start hestia` (azzera anche la 2FA, le sessioni web e i codici e link di associazione in sospeso; le app associate restano).
 - Problemi dell'helper di aggiornamento: `journalctl -u hestia-updater`, `/var/lib/hestia-updater/update.log`, backup in `/var/lib/hestia-updater/backups/` (solo root).
 - Riapplicare unit e sito nginx: `sudo bash install.sh --repair` oppure `hestia-server system apply --start`.
 

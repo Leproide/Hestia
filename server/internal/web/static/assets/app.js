@@ -1713,7 +1713,7 @@
         el('button', { type: 'button', class: 'btn secondary', disabled: running || !sys.helper, onclick: () => guard(async () => {
           await api('POST', '/api/admin/update/check'); await refresh();
         }) }, icon('refresh'), t('checkNow')),
-        av && av.newer && av.asset ? el('button', { type: 'button', class: 'btn', disabled: running || !sys.keys.length, onclick: () => install('remote') },
+        av && av.newer && av.asset ? el('button', { type: 'button', class: 'btn', disabled: running || !sys.keys.length, onclick: () => install('remote', av.version) },
           icon('download'), t('installUpdate', av.version)) : null,
         el('button', { type: 'button', class: 'btn secondary', disabled: running || !sys.keys.length, onclick: () => file.click() }, icon('upload'), t('uploadPkg')),
         myUpload ? el('button', { type: 'button', class: 'btn', disabled: running, onclick: () => install('upload') },
@@ -1725,11 +1725,13 @@
       logBox.scrollTop = logBox.scrollHeight;
     }
 
-    async function install(source) {
+    // remote: the version shown on the button is the only one the helper
+    // will install (a release published meanwhile needs a new confirmation).
+    async function install(source, version) {
       const a = await reauthDialog();
       if (!a) return;
       await guard(async () => {
-        await api('POST', '/api/admin/update/install', { source, sha256: source === 'upload' ? myUpload.sha256 : undefined, ...a });
+        await api('POST', '/api/admin/update/install', { source, sha256: source === 'upload' ? myUpload.sha256 : undefined, version: source === 'remote' ? version : undefined, ...a });
         if (source === 'upload') myUpload = null;
         startedVersion.v = sys.installed;
         await refresh();

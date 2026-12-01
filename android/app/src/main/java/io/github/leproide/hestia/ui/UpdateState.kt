@@ -102,9 +102,9 @@ class UpdateState(private val prefs: Prefs, private val app: AppState) {
         try {
             // Leftovers of an interrupted or refused download.
             if (!installing) withContext(Dispatchers.IO) { AppUpdater.cleanup(updatesDir(ctx)) }
-            val origin = app.serverUrl
+            val gen = app.pairingGeneration
             val rel = withContext(Dispatchers.IO) { target(ctx) }
-            if (app.serverUrl != origin) {
+            if (app.pairingGeneration != gen) {
                 // Paired to another server meanwhile: this answer is not valid.
                 available = null
                 return
@@ -168,16 +168,25 @@ class UpdateState(private val prefs: Prefs, private val app: AppState) {
         try {
             // The proposal may be stale (other server paired, server updated
             // or rolled back since): ask again right before installing.
+            val gen = app.pairingGeneration
             val fresh = withContext(Dispatchers.IO) { target(ctx) }
             if (fresh == null || fresh.version != rel.version) {
                 available = fresh
                 app.message = UiMessage(if (fresh != null) R.string.update_changed else R.string.update_none)
                 return
             }
-            withContext(Dispatchers.IO) {
+            val handed = withContext(Dispatchers.IO) {
                 val apk = AppUpdater.download(dir, fresh)
                 AppUpdater.checkArchive(ctx, apk, fresh.version)
+                // Paired, unpaired or signed out during the download: this
+                // version was chosen for another server, do not install it.
+                if (app.pairingGeneration != gen) return@withContext false
                 AppUpdater.install(ctx, apk) // deletes the APK once handed over
+                true
+            }
+            if (!handed) {
+                available = null
+                app.message = UiMessage(R.string.update_changed)
             }
         } catch (e: CancellationException) {
             throw e

@@ -78,6 +78,8 @@ func (s *Server) opsErr(w http.ResponseWriter, err error) {
 		writeErr(w, http.StatusConflict, "busy")
 	case errors.Is(err, ops.ErrUploadChanged):
 		writeErr(w, http.StatusConflict, "upload_changed")
+	case errors.Is(err, ops.ErrVersion):
+		writeErr(w, http.StatusBadRequest, "invalid_version")
 	case err.Error() == "helper_missing":
 		writeErr(w, http.StatusConflict, "helper_missing")
 	case errors.Is(err, release.ErrNoKeys):
@@ -143,8 +145,9 @@ func (s *Server) username(r *http.Request) string {
 
 func (s *Server) handleUpdateInstall(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Source   string `json:"source"` // remote | upload
-		SHA256   string `json:"sha256"` // upload: hash shown when it was uploaded
+		Source   string `json:"source"`  // remote | upload
+		SHA256   string `json:"sha256"`  // upload: hash shown when it was uploaded
+		Version  string `json:"version"` // remote: the release version shown to the admin
 		Password string `json:"password"`
 		Code     string `json:"code"`
 	}
@@ -154,6 +157,10 @@ func (s *Server) handleUpdateInstall(w http.ResponseWriter, r *http.Request) {
 	action := map[string]string{"remote": "install-remote", "upload": "install-upload"}[in.Source]
 	if action == "" {
 		writeErr(w, http.StatusBadRequest, "invalid_source")
+		return
+	}
+	if action == "install-remote" && !version.Valid(in.Version) {
+		writeErr(w, http.StatusBadRequest, "invalid_version")
 		return
 	}
 	if action == "install-upload" && !s.cfg.Ops.HasUpload() {
@@ -169,7 +176,7 @@ func (s *Server) handleUpdateInstall(w http.ResponseWriter, r *http.Request) {
 	if action == "install-upload" {
 		id, err = s.cfg.Ops.RequestUploadInstall(in.SHA256, s.username(r))
 	} else {
-		id, err = s.cfg.Ops.Request(action, s.username(r))
+		id, err = s.cfg.Ops.RequestRemoteInstall(in.Version, s.username(r))
 	}
 	if err != nil {
 		s.opsErr(w, err)

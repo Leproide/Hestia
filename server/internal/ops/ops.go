@@ -145,6 +145,22 @@ func (o *Ops) Request(action, by string) (string, error) {
 	return o.request(action, by, "")
 }
 
+// RequestRemoteInstall files "install-remote" for the release version the
+// admin saw and confirmed: the helper refuses to install any other one.
+func (o *Ops) RequestRemoteInstall(ver, by string) (string, error) {
+	if !version.Valid(ver) {
+		return "", ErrVersion
+	}
+	if !o.mu.TryLock() {
+		return "", ErrBusy
+	}
+	defer o.mu.Unlock()
+	return o.requestFull(updater.Request{Action: "install-remote", By: by, Version: ver})
+}
+
+// ErrVersion: not a MAJOR.MINOR.PATCH version.
+var ErrVersion = errors.New("invalid_version")
+
 // RequestUploadInstall files "install-upload" for the upload whose SHA-256
 // the admin confirmed; it fails if the waiting upload is another file.
 func (o *Ops) RequestUploadInstall(sha, by string) (string, error) {
@@ -159,6 +175,10 @@ func (o *Ops) RequestUploadInstall(sha, by string) (string, error) {
 }
 
 func (o *Ops) request(action, by, sha string) (string, error) {
+	return o.requestFull(updater.Request{Action: action, By: by, SHA256: sha})
+}
+
+func (o *Ops) requestFull(r updater.Request) (string, error) {
 	if o.busy() {
 		return "", ErrBusy
 	}
@@ -168,7 +188,8 @@ func (o *Ops) request(action, by, sha string) (string, error) {
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
 	id := hex.EncodeToString(b)
-	req, _ := json.Marshal(updater.Request{Action: action, ID: id, By: by, SHA256: sha})
+	r.ID = id
+	req, _ := json.Marshal(r)
 	if err := os.MkdirAll(o.P.SpoolDir(), 0o700); err != nil {
 		return "", err
 	}

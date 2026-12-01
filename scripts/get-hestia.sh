@@ -117,13 +117,18 @@ step "Verifying the package (key $keyid)"
 # devices or paths outside the package directory, whatever the archive
 # contains. The signature and every checksum are verified afterwards.
 pkg="$work/pkg"; mkdir -p "$pkg"
-as_nobody=()
-if id nobody >/dev/null 2>&1 && command -v runuser >/dev/null; then
-  chmod 0711 "$work"; chmod 0644 "$zip"
-  as_nobody=(runuser -u nobody --)
-fi
-listing="$(unzip -Z -s "$zip" 2>/dev/null)" || die "the archive is damaged"
-# Header lines ("Archive:", "Zip file size:") and the summary line are skipped.
+# Every unzip call (listing and decompression) runs without privileges.
+id nobody >/dev/null 2>&1 && command -v runuser >/dev/null \
+  || die "the unprivileged account 'nobody' or the runuser command is missing: cannot unpack safely"
+chmod 0711 "$work"; chmod 0644 "$zip"
+as_nobody=(runuser -u nobody --)
+# Entry count from the archive summary first, before reading the listing.
+nent="$("${as_nobody[@]}" unzip -Zt "$zip" 2>/dev/null | sed -nE 's/^([0-9]+) files?, .*/\1/p' | head -n1)"
+[[ "$nent" =~ ^[0-9]+$ ]] || die "the archive is damaged"
+(( nent > 0 && nent <= MAX_ENTRIES )) || die "the archive has too many entries"
+# Header lines ("Archive:", "Zip file size:") and the summary line are
+# skipped; the listing is cut at a size a valid package never reaches.
+listing="$("${as_nobody[@]}" unzip -Z -s "$zip" 2>/dev/null | head -c 65536)" || die "the archive is damaged"
 entries="$(printf '%s\n' "$listing" | sed -n '3,$p' | sed '$d')"
 count=0 total=0
 declare -A seen=()
@@ -153,7 +158,7 @@ while read -r perms _ _ size _ _ _ _ name rest; do
     *)  die "links and special files are not accepted in the package: $name" ;;
   esac
 done <<< "$entries"
-(( count > 0 && count == $(unzip -Z1 "$zip" 2>/dev/null | wc -l) )) || die "the archive is damaged"
+(( count > 0 && count == nent )) || die "the archive is damaged"
 [[ -z "$(find "$pkg" ! -type f ! -type d -print -quit)" ]] || die "unexpected file type in the package"
 [[ -f "$pkg/manifest.json" && -f "$pkg/manifest.sig" ]] || die "the package is not signed"
 sed -nE 's/.*"sig":"([A-Za-z0-9+\/=]+)".*/\1/p' "$pkg/manifest.sig" | base64 -d > "$work/sig" 2>/dev/null || die "manifest.sig unreadable"

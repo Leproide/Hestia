@@ -649,6 +649,11 @@ func cmdImport(args []string) error {
 	}
 	// Existing data is kept aside (root-only, created 0600 before any byte
 	// is written) and put back automatically if the import fails.
+	// The service account must exist: the imported files are handed to it.
+	uid, gid, err := system.LookupUser(system.ServiceUser)
+	if err != nil {
+		return fmt.Errorf("service account %q not found (install Hestia first), nothing changed: %w", system.ServiceUser, err)
+	}
 	bk := ""
 	if existing {
 		if bk, err = backupDataDir(p); err != nil {
@@ -656,14 +661,33 @@ func cmdImport(args []string) error {
 		}
 		fmt.Println("existing data saved to", bk)
 	}
+	// The import may also change the environment file (session length):
+	// keep it to put it back together with the data.
+	envBefore, envErr := os.ReadFile(p.EnvFile())
+	if envErr != nil && !errors.Is(envErr, os.ErrNotExist) {
+		return fmt.Errorf("cannot read %s, nothing changed: %w", p.EnvFile(), envErr)
+	}
 	restore := func(cause error) error {
+		var errs []string
+		if errors.Is(envErr, os.ErrNotExist) {
+			if err := os.Remove(p.EnvFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
+				errs = append(errs, err.Error())
+			}
+		} else if err := system.WriteFileAtomic(p.EnvFile(), envBefore, 0o640); err != nil {
+			errs = append(errs, err.Error())
+		}
+		if bk != "" {
+			if err := restoreDataDir(p, bk); err != nil {
+				errs = append(errs, err.Error())
+			}
+		}
+		if len(errs) > 0 {
+			return fmt.Errorf("%v; automatic restore FAILED (%s): restore %s by hand", cause, strings.Join(errs, "; "), bk)
+		}
 		if bk == "" {
 			return cause
 		}
-		if rerr := restoreDataDir(p, bk); rerr != nil {
-			return fmt.Errorf("%v; automatic restore FAILED (%v): restore %s by hand", cause, rerr, bk)
-		}
-		return fmt.Errorf("%v; previous data restored", cause)
+		return fmt.Errorf("%v; previous data and configuration restored", cause)
 	}
 	if err := updater.ApplyImportFiles(p, staged); err != nil {
 		return restore(err)
@@ -673,13 +697,16 @@ func cmdImport(args []string) error {
 		return restore(err)
 	}
 	st.Close()
-	if uid, gid, err := system.LookupUser(system.ServiceUser); err == nil {
-		_ = filepath.WalkDir(p.DataDir(), func(path string, _ os.DirEntry, err error) error {
-			if err == nil {
-				_ = os.Lchown(path, uid, gid)
-			}
-			return nil
-		})
+	// Success only if the service account can own every file: otherwise
+	// the service would fail to read the data it was just given.
+	err = filepath.WalkDir(p.DataDir(), func(path string, _ os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		return os.Lchown(path, uid, gid)
+	})
+	if err != nil {
+		return restore(fmt.Errorf("cannot give the data to %s: %w", system.ServiceUser, err))
 	}
 	fmt.Printf("restored archive from %s (Hestia %s, schema %d -> %d)\n", h.Created.Format("2006-01-02 15:04"), h.App, h.Schema, store.SchemaVersion)
 	return nil
@@ -692,7 +719,7 @@ func backupDataDir(p system.Paths) (string, error) {
 		return "", err
 	}
 	_ = os.Chmod(p.BackupDir(), 0o700)
-	bk := filepath.Join(p.BackupDir(), fmt.Sprintf("pre-import-%s.tar.gz", time.Now().UTC().Format("20060102-150405")))
+	bk := filepath.Join(p.BackupDir(), updater.PreImportPrefix+updater.BackupName(time.Now(), "data"))
 	out, err := os.OpenFile(bk, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", err
@@ -711,24 +738,61 @@ func backupDataDir(p system.Paths) (string, error) {
 		os.Remove(bk)
 		return "", fmt.Errorf("%v %s", err, strings.TrimSpace(stderr.String()))
 	}
+	// Read it back completely: a copy that cannot be read is no copy.
+	if err := checkTarGz(bk); err != nil {
+		os.Remove(bk)
+		return "", fmt.Errorf("the copy is not readable: %w", err)
+	}
 	return bk, nil
 }
 
-// restoreDataDir puts a backupDataDir archive back.
+// checkTarGz reads a whole tar.gz (every entry and the gzip checksum).
+func checkTarGz(path string) error {
+	if out, err := exec.Command("tar", "-tzf", path).CombinedOutput(); err != nil {
+		return fmt.Errorf("%v %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// restoreDataDir puts a backupDataDir archive back. The archive is checked
+// and extracted into a staging directory next to the data first; the
+// current content is replaced only once the extraction succeeded (renames
+// within the same filesystem).
 func restoreDataDir(p system.Paths, bk string) error {
+	if err := checkTarGz(bk); err != nil {
+		return fmt.Errorf("backup %s unreadable, current files left as they are: %w", bk, err)
+	}
+	stage, err := os.MkdirTemp(filepath.Dir(p.DataDir()), ".hestia-restore-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stage)
+	if out, err := exec.Command("tar", "-xzf", bk, "-C", stage).CombinedOutput(); err != nil {
+		return fmt.Errorf("extracting %s failed, current files left as they are: %v %s", bk, err, out)
+	}
+	keep := func(name string) bool { return name == "spool" || name == "data.json.lock" }
+	staged, err := os.ReadDir(stage)
+	if err != nil {
+		return err
+	}
 	ents, err := os.ReadDir(p.DataDir())
 	if err != nil {
 		return err
 	}
 	for _, e := range ents {
-		if e.Name() != "spool" && e.Name() != "data.json.lock" {
+		if !keep(e.Name()) {
 			if err := os.RemoveAll(filepath.Join(p.DataDir(), e.Name())); err != nil {
 				return err
 			}
 		}
 	}
-	if out, err := exec.Command("tar", "-xzf", bk, "-C", p.DataDir()).CombinedOutput(); err != nil {
-		return fmt.Errorf("%v %s", err, out)
+	for _, e := range staged {
+		if keep(e.Name()) {
+			continue
+		}
+		if err := os.Rename(filepath.Join(stage, e.Name()), filepath.Join(p.DataDir(), e.Name())); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -986,10 +1050,13 @@ func cliResetPassword(st *store.Store, username string) error {
 		u.PassHash = hash
 		u.MFA = nil
 		d.DropSessions(u.ID)
+		// Account recovery: codes and links issued before it stop working
+		// (already paired apps are kept: revoke them from the web UI).
+		d.DropPairingCodes(u.ID)
 		return nil
 	})
 	if err == nil {
-		fmt.Printf("password of %q updated, second factor cleared, web sessions revoked\n", name)
+		fmt.Printf("password of %q updated, second factor cleared, web sessions and pending pairing codes revoked\n", name)
 	}
 	return err
 }

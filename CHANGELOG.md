@@ -15,6 +15,13 @@ Security review fixes.
 - Restore: an archive whose master key cannot decrypt the users' second factor is refused before anything is replaced.
 - Android: an update proposal is re-checked right before installing and dropped when the check fails or the paired server changes; downloaded APKs are deleted after the hand-over to the system installer and after any failure.
 - CI: the release fails if the APK's package name, version or signing certificate (`android/release-cert.sha256`) differ from what is expected.
+- Installer (`get-hestia.sh`): unpacking without privileges is now mandatory (the script stops if `nobody` or `runuser` is missing) and the number of entries is checked before the archive listing is read.
+- Console `import --force`: the copy of the existing data is read back completely before anything is replaced; a rollback checks it and extracts it into a staging directory before replacing the current files, and also puts back the environment file the import changed. The import fails (and rolls back) if the files cannot be given to the service account, instead of reporting success.
+- Console `reset-password` (lost access) also cancels the user's pending pairing codes and links, like the resets from the web UI.
+- Backups: update snapshots and pre-import copies are pruned separately (a series of imports can no longer remove the snapshot of the last update); backup names are unique to the microsecond and a failed backup never removes an existing file.
+- Web update: the helper installs only the release version the administrator confirmed; if a newer release was published in between, nothing is installed and the page asks to confirm again.
+- Restore: an archive with a password hash the login cannot verify is refused before anything is replaced.
+- Android: an update downloaded while the app was paired to another server, unpaired or signed out is not installed.
 
 ## 2.0.9
 
