@@ -16,14 +16,14 @@ Hestia is one small Go server with a built-in web UI, plus an Android app. Named
 
 - **Two themes**: light and dark, following the device setting automatically or chosen in *Settings → Theme* (web and Android).
 - **Two languages**: English and Italian. The web UI follows the browser language and can be switched in *Settings → Language*; the Android app follows the phone language and, on Android 13+, can be set per app in its settings.
-- Lists with checkboxes and notes, drag to reorder, favourites, live updates (no refresh needed).
+- Lists with checkboxes and notes, drag to reorder, favourites, live updates (no refresh needed). Two people editing the same item never overwrite each other silently: both versions are shown and you choose (see [Editing at the same time](#editing-at-the-same-time)).
 - Per-list visibility chosen by the owner; per-user permissions (create, share, delete others' lists).
 - Accounts created by an administrator (no public sign-up); avatars and colours.
 - **Two-factor authentication** (TOTP) for the web UI, with recovery codes and an optional obligation for everyone.
-- **App pairing** with a one-time QR code (10 minutes) or a pairing link valid 12, 24, 48 or 72 hours that opens the app with everything filled in (handy on the same phone); an admin can create them for other users too, to set up a family member's phone: the phone never stores a password and can be revoked at any time.
-- **Updates from the web UI**: signed packages, automatic backup, data migrations and automatic rollback; by default new releases are checked daily on [github.com/Leproide/Hestia](https://github.com/Leproide/Hestia) and installed only when an admin confirms.
-- **Encrypted export/import** of the whole instance, to restore or move the server.
-- **Guided installer** for Debian/Ubuntu/Raspberry Pi OS and Fedora/RHEL (systemd + nginx, Let's Encrypt).
+- **App pairing** with a one-time QR code (10 minutes) or a pairing link valid 12, 24, 48 or 72 hours that opens the app with everything filled in (handy on the same phone); an admin can create them for other users too (confirming with their own password), to set up a family member's phone: the phone never stores a password and can be revoked at any time.
+- **Updates from the web UI**: signed packages, automatic backup, data migrations and automatic rollback; by default new releases are checked daily on [github.com/Leproide/Hestia](https://github.com/Leproide/Hestia) and installed only when an admin confirms, exactly the version confirmed. The Android app updates itself after its server.
+- **Encrypted export/import** of the whole instance, to restore or move the server; a restore never brings back sessions or invites revoked after the export.
+- **Guided installer** for Debian/Ubuntu/Raspberry Pi OS and Fedora/RHEL (systemd + nginx, Let's Encrypt); the package is verified before anything in it runs.
 
 ## Install
 
@@ -41,6 +41,8 @@ That's it. The script downloads the latest release, **checks its signature** aga
 3. new installation, or restore of a backup;
 4. whether to check for updates daily;
 5. the **administrator**: username, name, password, then the **2FA QR code in the terminal** to scan with an authenticator app (Aegis, 2FAS, Google/Microsoft Authenticator…) and the recovery codes to store.
+
+Before checking the signature the archive is only read, never unpacked by `unzip`: plain files with safe names are copied out one by one as the unprivileged `nobody` account (with limits on size and number of files); links, special files and paths outside the package are refused. `nobody` and `runuser` are standard on the supported systems; the script stops if they are missing.
 
 It installs what is missing (nginx, certbot), adds its own nginx site next to any existing one, creates the certificate and a dedicated system user, starts the service and checks it really answers over HTTPS. Then open `https://your-domain`, sign in, and pair the phone (*Settings → Sessions and devices → Pair an app*).
 
@@ -80,6 +82,16 @@ Every code works once. Pending codes and links are listed under *Pending pairing
 |---|---|---|
 | ![Pairing dialog: QR code for 10 minutes or a link valid 12, 24, 48 or 72 hours](docs/screenshots/en/pairing-choose.png) | ![Pairing link dialog with copy button, expiry and warning (code blanked out)](docs/screenshots/en/pairing-link.png) | <img src="docs/screenshots/en/invite-page.png" alt="Pairing page on a phone: Open in the app, download link, server and code (blanked out)" width="220"> |
 
+## Editing at the same time
+
+When you open an item to edit it, Hestia remembers the text you started from. If someone else changes that item before you save, your save is not applied: you see the current version and yours side by side and choose to keep the current one, edit yours again (your draft is kept) or save yours anyway. Saving exactly the text that is already there just works, and ticking a checkbox is never blocked by someone editing its text.
+
+| Web | Android app (Mockup) |
+|---|---|
+| ![Changed meanwhile: current version and your version, with Keep current, Edit mine and Save mine](docs/screenshots/en/conflict.png) | <img src="docs/screenshots/en/android-conflict-mockup.png" alt="Mockup of the same choice in the Android app" width="260"> |
+
+Apps older than 2.0.11 do not take part in this check: their edits still overwrite the text, as before. From 2.0.12 the app connected to an older server also saves this way.
+
 ## Screenshots
 
 | **Lists** | **Sign-in** |
@@ -98,19 +110,19 @@ Every code works once. Pending codes and links are listed under *Pending pairing
 
 ## Android app
 
-Download `hestia-android-X.Y.Z.apk` from the [releases](https://github.com/Leproide/Hestia/releases) and open it on the phone (allow installing apps from that source when asked). First start: pair it with a QR code, a pairing link or by hand (see [Pairing the app](#pairing-the-app)); the server field starts empty. The credential is encrypted with an Android Keystore key; HTTPS only. **Updates**: the app follows its server. Every time it is opened it asks your Hestia server which version it runs; if the server is newer, the app offers to install the matching APK, downloaded from this project's GitHub release. So the phones are updated after the server, never ahead of it, and opening the app does not query the GitHub API (no rate limits, no third party contacted until there is something to download). *Not now* postpones the reminder to the next day (*Settings → App updates*, can be turned off; *Check now* checks at once). The download is checked against the release's `SHA256SUMS`, the user always confirms, and Android accepts it only if it is signed with the same key as the installed app. The first time, Android asks to allow Hestia to install apps. *Sign out* unpairs the phone; if the server cannot be reached the app says so and the device should be revoked from the web UI.
+Download `hestia-android-X.Y.Z.apk` from the [releases](https://github.com/Leproide/Hestia/releases) and open it on the phone (allow installing apps from that source when asked). First start: pair it with a QR code, a pairing link or by hand (see [Pairing the app](#pairing-the-app)); the server field starts empty. The credential is encrypted with an Android Keystore key; HTTPS only. **Updates**: the app follows its server. Every time it is opened it asks your Hestia server which version it runs; if the server is newer, the app offers to install the matching APK, downloaded from this project's GitHub release. So the phones are updated after the server, never ahead of it, and opening the app does not query the GitHub API (no rate limits, no third party contacted until there is something to download). *Not now* postpones the reminder to the next day (*Settings → App updates*, can be turned off; *Check now* checks at once). The download is checked against the release's `SHA256SUMS`, the user always confirms, and Android accepts it only if it is signed with the same key as the installed app. The first time, Android asks to allow Hestia to install apps. Downloaded APKs are deleted as soon as they are handed to the system installer (or when a download fails), and an update downloaded while the phone was being paired to another server is not installed. *Sign out* unpairs the phone; if the server cannot be reached the app says so and the device should be revoked from the web UI.
 
 Build on Windows: `.\scripts\build-android.ps1 -DebugBuild`. Toolchain: AGP 9.5.0, Gradle 9.6.1, Kotlin/Compose compiler 2.2.10, Compose BOM 2026.09.00, play-services-code-scanner 16.1.0; minSdk 26, targetSdk 36.
 
 ## Updating
 
-*Admin → System → Updates*: the server checks [github.com/Leproide/Hestia](https://github.com/Leproide/Hestia) daily (repository changeable in the same page) or you upload a package; nothing is installed until an admin confirms with password and second factor. Only packages signed with the key pinned at installation (`/etc/hestia/update.pub`, never changeable from the web) are accepted; an upload is pinned by its SHA-256. The root helper hands over to the new binary, stops the service, takes a backup (data, master key, configuration, binary, units, nginx site), installs, migrates the data, converges units and nginx (`nginx -t` before reload), starts and checks the new version. Any failure restores the backup and the previous version; a crash or power loss mid-way is rolled back at the next boot, and the service does not start until that recovery succeeded. Versions only move forward.
+*Admin → System → Updates*: the server checks [github.com/Leproide/Hestia](https://github.com/Leproide/Hestia) daily (repository changeable in the same page) or you upload a package; nothing is installed until an admin confirms with password and second factor. Only packages signed with the key pinned at installation (`/etc/hestia/update.pub`, never changeable from the web) are accepted; an upload is pinned by its SHA-256, and a release by the version shown on the button: if a newer one is published in the meantime nothing is installed and the page asks to confirm again. The root helper hands over to the new binary, stops the service, takes a backup (data, master key, configuration, binary, units, nginx site), installs, migrates the data, converges units and nginx (`nginx -t` before reload), starts and checks the new version. Any failure restores the backup and the previous version (the backup is read completely before anything is removed); a crash or power loss mid-way is rolled back at the next boot, and the service does not start until that recovery succeeded. Versions only move forward. When the update is done the page shows the new version by itself. The newest five update backups and the newest five pre-import copies are kept in `/var/lib/hestia-updater/backups/`.
 
 ## Backup, restore and migration
 
 - *System → Backup and migration → Export*: one file `hestia-backup-<date>-v<version>.hbk`, encrypted with a password you choose (AES-256-GCM, PBKDF2-SHA256 600,000 iterations). It contains users, permissions, lists, photos, settings, second factors (with the master key) and paired apps; not the domain/TLS/nginx integration of the machine.
-- *Import*: decrypted, authenticated to the last byte and validated (structure and invariants such as "at least one active administrator") before anything is replaced; then backup, replace, migrate, restart, automatic rollback on failure. Browser sessions and pending pairing codes in the archive are not restored (everyone signs in again on the web; paired apps keep working), so anything revoked after the export stays revoked.
-- New server: answer the installer's question 3 with the backup file (or `--restore backup.hbk`). CLI: `hestia-server export --out FILE`, `hestia-server import --archive FILE [--force]` (service stopped; existing data is kept in a root-only copy and restored automatically if the import fails).
+- *Import*: decrypted, authenticated to the last byte and validated before anything is replaced (structure; at least one active administrator; usernames and password hashes the login accepts; a master key that opens the second factors; a size the server can save); then backup, replace, migrate, restart, automatic rollback on failure. Browser sessions and pending pairing codes in the archive are not restored (everyone signs in again on the web; paired apps keep working), so anything revoked after the export stays revoked.
+- New server: answer the installer's question 3 with the backup file (or `--restore backup.hbk`). CLI: `hestia-server export --out FILE`, `hestia-server import --archive FILE [--force]` (service stopped; existing data is kept in a root-only copy, read back completely, and put back automatically if the import fails).
 
 ## Recovery
 
@@ -141,6 +153,7 @@ Servers installed from a release use the repository it was built from (`--repo` 
 
 - Authenticity of a first installation rests on the download source (GitHub over HTTPS) or on a key you obtained separately (`--pubkey`); after that, every update must be signed with the pinned key.
 - The QR scanner needs Google Play services; without them use manual entry.
+- Android apps older than 2.0.11, and any other client that does not send `expectedText`, edit item texts without the concurrent-edit check.
 - The update check reads public GitHub/Gitea/Forgejo releases (no token: a private repository cannot be checked; upload packages by hand).
 - One server process and one JSON data file: designed for families and small groups (data capped at 32 MiB, 200 users).
 - The update helper runs as root and fetches the configured repository over HTTPS; only signed packages are ever installed.

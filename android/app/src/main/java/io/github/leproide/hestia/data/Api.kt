@@ -236,9 +236,17 @@ class Api(baseUrl: String, private val token: String?) {
      * it meanwhile the server answers 409 item_text_conflict (with
      * "currentText") and saves nothing.
      */
-    fun editItem(listId: String, itemId: String, text: String, expected: String): ListFull =
-        ListFull.from(obj("PUT", "/api/lists/${seg(listId)}/items/${seg(itemId)}",
-            JSONObject().put("text", text).put("expectedText", expected)))
+    fun editItem(listId: String, itemId: String, text: String, expected: String): ListFull {
+        val path = "/api/lists/${seg(listId)}/items/${seg(itemId)}"
+        return try {
+            ListFull.from(obj("PUT", path, JSONObject().put("text", text).put("expectedText", expected)))
+        } catch (e: ApiException) {
+            // Servers older than 2.0.11 refuse the unknown field: save as
+            // before, without the concurrent-edit check.
+            if (e.status != 400 || e.code != "bad_json") throw e
+            ListFull.from(obj("PUT", path, JSONObject().put("text", text)))
+        }
+    }
 
     fun deleteItem(listId: String, itemId: String): ListFull =
         ListFull.from(obj("DELETE", "/api/lists/${seg(listId)}/items/${seg(itemId)}"))

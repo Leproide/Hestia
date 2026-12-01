@@ -16,14 +16,14 @@ Hestia è un piccolo server Go con interfaccia web integrata, più un'app Androi
 
 - **Due temi**: chiaro e scuro, automatici secondo il dispositivo oppure scelti in *Impostazioni → Tema* (web e Android).
 - **Due lingue**: italiano e inglese. Il web segue la lingua del browser e si cambia in *Impostazioni → Lingua*; l'app Android segue la lingua del telefono e, da Android 13, si può impostare per singola app nelle impostazioni di sistema.
-- Liste con checkbox e note, riordino trascinando, preferiti, aggiornamenti in tempo reale.
+- Liste con checkbox e note, riordino trascinando, preferiti, aggiornamenti in tempo reale. Due persone che modificano la stessa voce non si sovrascrivono mai a vicenda senza saperlo: compaiono entrambe le versioni e scegli tu (vedi [Modifiche contemporanee](#modifiche-contemporanee)).
 - Visibilità di ogni lista scelta dal proprietario; permessi per utente (creare, condividere, eliminare liste altrui).
 - Utenze create dall'amministratore (nessuna registrazione pubblica); avatar e colori.
 - **Verifica in due passaggi** (TOTP) per il web, con codici di recupero e obbligo facoltativo per tutti.
-- **Associazione dell'app** con un QR code monouso (10 minuti) o con un link valido 12, 24, 48 o 72 ore che apre l'app con tutto già compilato (comodo sullo stesso telefono); l'admin può crearli anche per gli altri utenti, per configurare il telefono di un familiare: il telefono non salva mai una password e si può revocare in qualsiasi momento.
-- **Aggiornamenti dal web**: pacchetti firmati, backup automatico, migrazione dei dati e rollback automatico; di default i nuovi rilasci vengono controllati ogni giorno su [github.com/Leproide/Hestia](https://github.com/Leproide/Hestia) e installati solo quando un admin conferma.
-- **Esportazione/importazione cifrata** dell'intera istanza, per ripristinare o spostare il server.
-- **Installer guidato** per Debian/Ubuntu/Raspberry Pi OS e Fedora/RHEL (systemd + nginx, Let's Encrypt).
+- **Associazione dell'app** con un QR code monouso (10 minuti) o con un link valido 12, 24, 48 o 72 ore che apre l'app con tutto già compilato (comodo sullo stesso telefono); l'admin può crearli anche per gli altri utenti (confermando con la propria password), per configurare il telefono di un familiare: il telefono non salva mai una password e si può revocare in qualsiasi momento.
+- **Aggiornamenti dal web**: pacchetti firmati, backup automatico, migrazione dei dati e rollback automatico; di default i nuovi rilasci vengono controllati ogni giorno su [github.com/Leproide/Hestia](https://github.com/Leproide/Hestia) e installati solo quando un admin conferma, esattamente la versione confermata. L'app Android si aggiorna dopo il suo server.
+- **Esportazione/importazione cifrata** dell'intera istanza, per ripristinare o spostare il server; un ripristino non riporta mai in vita sessioni o inviti revocati dopo l'esportazione.
+- **Installer guidato** per Debian/Ubuntu/Raspberry Pi OS e Fedora/RHEL (systemd + nginx, Let's Encrypt); il pacchetto viene verificato prima che qualsiasi suo contenuto venga eseguito.
 
 ## Installazione
 
@@ -41,6 +41,8 @@ Fine. Lo script scarica l'ultimo rilascio, **ne verifica la firma** con la chiav
 3. installazione nuova o ripristino di un backup;
 4. se controllare ogni giorno gli aggiornamenti;
 5. l'**amministratore**: nome utente, nome, password, poi il **QR code della verifica in due passaggi nel terminale** da inquadrare con un'app di autenticazione (Aegis, 2FAS, Google/Microsoft Authenticator…) e i codici di recupero da conservare.
+
+Prima della verifica della firma l'archivio viene solo letto, mai estratto con `unzip`: i soli file normali con nomi sicuri vengono copiati uno alla volta con l'utente senza privilegi `nobody` (con limiti su dimensione e numero di file); link, file speciali e percorsi fuori dal pacchetto vengono rifiutati. `nobody` e `runuser` sono presenti di serie sui sistemi supportati; se mancano lo script si ferma.
 
 Installa ciò che manca (nginx, certbot), aggiunge il proprio sito nginx accanto a quelli esistenti, crea il certificato e un utente di sistema dedicato, avvia il servizio e controlla che risponda davvero in HTTPS. Poi apri `https://tuo-dominio`, accedi e associa il telefono (*Impostazioni → Sessioni e dispositivi → Associa un'app*).
 
@@ -80,6 +82,16 @@ Ogni codice vale una volta. Codici e link in sospeso sono elencati in *Codici di
 |---|---|---|
 | ![Finestra di associazione: QR code per 10 minuti o link valido 12, 24, 48 o 72 ore](docs/screenshots/it/pairing-choose.png) | ![Finestra del link di associazione con pulsante Copia, scadenza e avviso (codice oscurato)](docs/screenshots/it/pairing-link.png) | <img src="docs/screenshots/it/invite-page.png" alt="Pagina di associazione su telefono: Apri nell'app, link per il download, server e codice (oscurato)" width="220"> |
 
+## Modifiche contemporanee
+
+Quando apri una voce per modificarla, Hestia ricorda il testo da cui sei partito. Se qualcun altro la modifica prima che tu salvi, il tuo salvataggio non viene applicato: vedi affiancate la versione attuale e la tua e scegli se tenere l'attuale, rimettere mano alla tua (la bozza resta) o salvare comunque la tua. Salvare esattamente il testo già presente funziona e basta, e spuntare una checkbox non viene mai bloccato da chi ne sta modificando il testo.
+
+| Web | App Android (Mockup) |
+|---|---|
+| ![Modificata nel frattempo: versione attuale e la tua versione, con Tieni l'attuale, Modifica la mia e Salva la mia](docs/screenshots/it/conflict.png) | <img src="docs/screenshots/it/android-conflict-mockup.png" alt="Mockup della stessa scelta nell'app Android" width="260"> |
+
+Le app precedenti alla 2.0.11 non partecipano a questo controllo: le loro modifiche sovrascrivono il testo, come prima. Dalla 2.0.12, anche l'app collegata a un server più vecchio salva in questo modo.
+
 ## Schermate
 
 | **Liste** | **Accesso** |
@@ -98,19 +110,19 @@ Ogni codice vale una volta. Codici e link in sospeso sono elencati in *Codici di
 
 ## App Android
 
-Scarica `hestia-android-X.Y.Z.apk` dai [rilasci](https://github.com/Leproide/Hestia/releases) e aprilo sul telefono (consenti l'installazione di app da quella fonte quando richiesto). Al primo avvio: associala con un QR code, un link di associazione o a mano (vedi [Associare l'app](#associare-lapp)); il campo del server parte vuoto. La credenziale è cifrata con una chiave dell'Android Keystore; solo HTTPS. **Aggiornamenti**: l'app segue il suo server. A ogni apertura chiede al tuo server Hestia che versione ha; se il server è più recente, propone di installare l'APK corrispondente, scaricato dal rilascio GitHub del progetto. Quindi i telefoni si aggiornano dopo il server, mai prima, e aprire l'app non interroga le API di GitHub (niente limiti di richieste, nessun servizio esterno contattato finché non c'è qualcosa da scaricare). *Non ora* rimanda il promemoria al giorno dopo (*Impostazioni → Aggiornamenti dell'app*, disattivabile; *Controlla ora* controlla subito). Il file scaricato viene controllato con lo `SHA256SUMS` del rilascio, l'utente conferma sempre e Android lo accetta solo se è firmato con la stessa chiave dell'app installata. La prima volta Android chiede di consentire a Hestia di installare app. *Esci* scollega il telefono; se il server non è raggiungibile l'app lo dice e il dispositivo va revocato dal web.
+Scarica `hestia-android-X.Y.Z.apk` dai [rilasci](https://github.com/Leproide/Hestia/releases) e aprilo sul telefono (consenti l'installazione di app da quella fonte quando richiesto). Al primo avvio: associala con un QR code, un link di associazione o a mano (vedi [Associare l'app](#associare-lapp)); il campo del server parte vuoto. La credenziale è cifrata con una chiave dell'Android Keystore; solo HTTPS. **Aggiornamenti**: l'app segue il suo server. A ogni apertura chiede al tuo server Hestia che versione ha; se il server è più recente, propone di installare l'APK corrispondente, scaricato dal rilascio GitHub del progetto. Quindi i telefoni si aggiornano dopo il server, mai prima, e aprire l'app non interroga le API di GitHub (niente limiti di richieste, nessun servizio esterno contattato finché non c'è qualcosa da scaricare). *Non ora* rimanda il promemoria al giorno dopo (*Impostazioni → Aggiornamenti dell'app*, disattivabile; *Controlla ora* controlla subito). Il file scaricato viene controllato con lo `SHA256SUMS` del rilascio, l'utente conferma sempre e Android lo accetta solo se è firmato con la stessa chiave dell'app installata. La prima volta Android chiede di consentire a Hestia di installare app. Gli APK scaricati vengono cancellati appena passati all'installer di sistema (o se il download fallisce), e un aggiornamento scaricato mentre il telefono veniva associato a un altro server non viene installato. *Esci* scollega il telefono; se il server non è raggiungibile l'app lo dice e il dispositivo va revocato dal web.
 
 Compilazione su Windows: `.\scripts\build-android.ps1 -DebugBuild`. Toolchain: AGP 9.5.0, Gradle 9.6.1, compilatore Kotlin/Compose 2.2.10, Compose BOM 2026.09.00, play-services-code-scanner 16.1.0; minSdk 26, targetSdk 36.
 
 ## Aggiornamento
 
-*Admin → Sistema → Aggiornamenti*: il server controlla ogni giorno [github.com/Leproide/Hestia](https://github.com/Leproide/Hestia) (il repository si cambia nella stessa pagina) oppure carichi un pacchetto; non viene installato nulla finché un admin non conferma con password e secondo fattore. Sono accettati solo pacchetti firmati con la chiave fissata all'installazione (`/etc/hestia/update.pub`, mai modificabile dal web); un pacchetto caricato è legato al suo SHA-256. L'helper root passa il controllo al nuovo binario, ferma il servizio, fa un backup (dati, master key, configurazione, binario, unit, sito nginx), installa, migra i dati, allinea unit e nginx (`nginx -t` prima del reload), avvia e controlla la nuova versione. Qualsiasi errore ripristina il backup e la versione precedente; un crash o una mancanza di corrente a metà vengono annullati al riavvio successivo, e il servizio non parte finché quel ripristino non è riuscito. Le versioni vanno solo avanti.
+*Admin → Sistema → Aggiornamenti*: il server controlla ogni giorno [github.com/Leproide/Hestia](https://github.com/Leproide/Hestia) (il repository si cambia nella stessa pagina) oppure carichi un pacchetto; non viene installato nulla finché un admin non conferma con password e secondo fattore. Sono accettati solo pacchetti firmati con la chiave fissata all'installazione (`/etc/hestia/update.pub`, mai modificabile dal web); un pacchetto caricato è legato al suo SHA-256, un rilascio alla versione mostrata sul pulsante: se nel frattempo ne esce uno più nuovo non viene installato nulla e la pagina chiede di confermare di nuovo. L'helper root passa il controllo al nuovo binario, ferma il servizio, fa un backup (dati, master key, configurazione, binario, unit, sito nginx), installa, migra i dati, allinea unit e nginx (`nginx -t` prima del reload), avvia e controlla la nuova versione. Qualsiasi errore ripristina il backup e la versione precedente (il backup viene letto per intero prima di rimuovere qualsiasi cosa); un crash o una mancanza di corrente a metà vengono annullati al riavvio successivo, e il servizio non parte finché quel ripristino non è riuscito. Le versioni vanno solo avanti. A fine aggiornamento la pagina mostra da sola la nuova versione. In `/var/lib/hestia-updater/backups/` restano gli ultimi cinque backup degli aggiornamenti e le ultime cinque copie pre-import.
 
 ## Backup, ripristino e migrazione
 
 - *Sistema → Backup e migrazione → Esporta*: un file `hestia-backup-<data>-v<versione>.hbk`, cifrato con una password a tua scelta (AES-256-GCM, PBKDF2-SHA256 a 600.000 iterazioni). Contiene utenti, permessi, liste, foto, impostazioni, secondi fattori (con la master key) e app associate; non l'integrazione della macchina (dominio, TLS, nginx).
-- *Importa*: l'archivio viene decifrato, autenticato fino all'ultimo byte e validato (struttura e invarianti, ad esempio "almeno un amministratore attivo") prima di sostituire qualsiasi cosa; poi backup, sostituzione, migrazione, riavvio e rollback automatico in caso di errore. Le sessioni del browser e i codici di associazione in sospeso presenti nell'archivio non vengono ripristinati (sul web si rientra con le credenziali; le app associate continuano a funzionare), così ciò che è stato revocato dopo l'esportazione resta revocato.
-- Server nuovo: alla domanda 3 dell'installer indica il file di backup (oppure `--restore backup.hbk`). Da riga di comando: `hestia-server export --out FILE`, `hestia-server import --archive FILE [--force]` (servizio fermo; i dati esistenti restano in una copia leggibile solo da root e tornano automaticamente se l'import fallisce).
+- *Importa*: l'archivio viene decifrato, autenticato fino all'ultimo byte e validato prima di sostituire qualsiasi cosa (struttura; almeno un amministratore attivo; nomi utente e hash delle password accettati dal login; una master key che apre i secondi fattori; una dimensione che il server riesce a salvare); poi backup, sostituzione, migrazione, riavvio e rollback automatico in caso di errore. Le sessioni del browser e i codici di associazione in sospeso presenti nell'archivio non vengono ripristinati (sul web si rientra con le credenziali; le app associate continuano a funzionare), così ciò che è stato revocato dopo l'esportazione resta revocato.
+- Server nuovo: alla domanda 3 dell'installer indica il file di backup (oppure `--restore backup.hbk`). Da riga di comando: `hestia-server export --out FILE`, `hestia-server import --archive FILE [--force]` (servizio fermo; i dati esistenti restano in una copia leggibile solo da root, riletta per intero, e tornano automaticamente se l'import fallisce).
 
 ## Ripristino
 
@@ -141,6 +153,7 @@ I server installati da un rilascio usano come sorgente predefinita degli aggiorn
 
 - L'autenticità della prima installazione dipende dalla fonte del download (GitHub via HTTPS) o da una chiave ottenuta separatamente (`--pubkey`); da lì in poi ogni aggiornamento deve essere firmato con la chiave fissata.
 - Lo scanner QR richiede i Google Play services; senza, usa l'inserimento manuale.
+- Le app Android precedenti alla 2.0.11, e qualsiasi altro client che non invia `expectedText`, modificano il testo delle voci senza il controllo delle modifiche contemporanee.
 - Il controllo aggiornamenti legge i rilasci pubblici di GitHub/Gitea/Forgejo (senza token: un repository privato non si può controllare; carica i pacchetti a mano).
 - Un solo processo server e un file dati JSON: pensato per famiglie e piccoli gruppi (dati fino a 32 MiB, 200 utenti).
 - L'helper di aggiornamento gira come root e scarica dal repository configurato via HTTPS; installa solo pacchetti firmati.

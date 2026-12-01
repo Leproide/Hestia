@@ -27,8 +27,8 @@ android {
         applicationId = "io.github.leproide.hestia"
         minSdk = 26
         targetSdk = 36
-        versionCode = 13
-        versionName = "2.0.11"
+        versionCode = 14
+        versionName = "2.0.12"
     }
 
     signingConfigs {

@@ -2,6 +2,11 @@
 
 Author: https://github.com/Leproide — License: GPL-3.0
 
+## 2.0.12
+
+- Android: connected to a server older than 2.0.11 (which refuses the new `expectedText` field), the app saves text edits as before, without the concurrent-edit check, instead of failing.
+- README (English and Italian): section on concurrent edits with web screenshots and Android mockups, and the description brought up to date with the changes of 2.0.8 to 2.0.11 (installer, updates, backups, import, pairing, Android).
+
 ## 2.0.11
 
 Third security review fixes.
