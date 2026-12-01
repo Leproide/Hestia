@@ -33,7 +33,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.launch
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -108,8 +114,24 @@ class MainActivity : ComponentActivity() {
 private fun Root(state: AppState) {
     val snackbar = remember { SnackbarHostState() }
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val updates = (ctx.applicationContext as HestiaApp).updates
 
     LaunchedEffect(Unit) { if (state.screen == Screen.Loading) state.start() }
+    LaunchedEffect(Unit) { updates.check(ctx, manual = false) }
+
+    // The installer's confirmation dialog is started from the visible activity.
+    val confirm = updates.pendingConfirm
+    LaunchedEffect(confirm, state.foreground) {
+        if (confirm != null && state.foreground) {
+            updates.pendingConfirm = null
+            try {
+                ctx.startActivity(confirm)
+            } catch (_: Exception) {
+                updates.installFailed()
+            }
+        }
+    }
 
     // Live updates while the app is visible and someone is signed in.
     val signedIn = state.me?.id
@@ -143,6 +165,20 @@ private fun Root(state: AppState) {
             Screen.Users -> UsersScreen(state)
             is Screen.UserEditor -> UserEditorScreen(state, s.id)
             Screen.Settings -> SettingsScreen(state)
+        }
+        val rel = updates.available
+        if (updates.showDialog && rel != null) {
+            AlertDialog(
+                onDismissRequest = { updates.later() },
+                title = { Text(stringResource(R.string.update_available_title, rel.version)) },
+                text = { Text(stringResource(R.string.update_available_text), style = MaterialTheme.typography.bodyMedium) },
+                confirmButton = {
+                    TextButton(onClick = { scope.launch { updates.install(ctx) } }) { Text(stringResource(R.string.update_install)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { updates.later() }) { Text(stringResource(R.string.update_later)) }
+                },
+            )
         }
         SnackbarHost(
             snackbar,

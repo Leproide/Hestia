@@ -28,7 +28,7 @@ import (
 )
 
 // Version of this build. Bump it for every release (MAJOR.MINOR.PATCH).
-var Version = "2.0.2"
+var Version = "2.0.3"
 
 // Schema is the data file layout written by this build; bump it together
 // with a new step in store/migrate.go.

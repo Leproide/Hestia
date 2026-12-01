@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/hestia-icon.png" alt="Hestia" width="128"></p>
+
 # Hestia
 
 **Liste condivise per famiglie e piccoli gruppi** (spesa, ordini da asporto, serata pizza, cose da fare) su un server che gestisci tu. Tutti vedono la stessa lista in tempo reale, spuntano gli elementi dal telefono o dal browser, e ogni lista la vede solo chi scegli tu.
@@ -78,7 +80,7 @@ openssl pkeyutl -verify -pubin -inkey hv/pub.pem -rawin -in hv/manifest.json -si
 
 ## App Android
 
-Scarica `hestia-android-X.Y.Z.apk` dai [rilasci](https://github.com/Leproide/Hestia/releases) e aprilo sul telefono (consenti l'installazione di app da quella fonte quando richiesto). Al primo avvio: *Scansiona QR code* (da *Impostazioni → Sessioni e dispositivi → Associa un'app* sul web) oppure *Inserisci server e codice a mano* (il campo del server parte vuoto). La credenziale è cifrata con una chiave dell'Android Keystore; solo HTTPS. *Esci* scollega il telefono; se il server non è raggiungibile l'app lo dice e il dispositivo va revocato dal web.
+Scarica `hestia-android-X.Y.Z.apk` dai [rilasci](https://github.com/Leproide/Hestia/releases) e aprilo sul telefono (consenti l'installazione di app da quella fonte quando richiesto). Al primo avvio: *Scansiona QR code* (da *Impostazioni → Sessioni e dispositivi → Associa un'app* sul web) oppure *Inserisci server e codice a mano* (il campo del server parte vuoto). La credenziale è cifrata con una chiave dell'Android Keystore; solo HTTPS. **Aggiornamenti**: una volta al giorno l'app controlla l'ultimo rilascio su GitHub e, se c'è una versione nuova, propone di installarla (*Impostazioni → Aggiornamenti dell'app*, disattivabile). Il file scaricato viene controllato con lo `SHA256SUMS` del rilascio, l'utente conferma sempre e Android lo accetta solo se è firmato con la stessa chiave dell'app installata. La prima volta Android chiede di consentire a Hestia di installare app. *Esci* scollega il telefono; se il server non è raggiungibile l'app lo dice e il dispositivo va revocato dal web.
 
 Compilazione su Windows: `.\scripts\build-android.ps1 -DebugBuild`. Toolchain: AGP 9.5.0, Gradle 9.6.1, compilatore Kotlin/Compose 2.2.10, Compose BOM 2026.09.00, play-services-code-scanner 16.1.0; minSdk 26, targetSdk 36.
 

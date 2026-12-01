@@ -557,7 +557,7 @@
 
   function shell(active, ...content) {
     const nav = el('nav', { class: 'nav', 'aria-label': 'Main' },
-      el('div', { class: 'brand' }, el('span', { class: 'logo' }, icon('check')), 'Hestia'),
+      el('div', { class: 'brand' }, el('img', { class: 'logo-img', src: '/assets/icon-192.png', alt: '', width: '34', height: '34' }), 'Hestia'),
       navLink('#/lists', 'lists', t('myLists'), active === 'lists'),
       S.me && S.me.isAdmin ? navLink('#/users', 'users', t('users'), active === 'users') : null,
       S.me && S.me.isAdmin ? navLink('#/system', 'server', t('system'), active === 'system') : null,
@@ -594,7 +594,7 @@
         btn.disabled = false;
       },
     },
-    el('span', { class: 'logo' }, icon('check')),
+    el('img', { class: 'logo-img', src: '/assets/icon-192.png', alt: 'Hestia', width: '72', height: '72' }),
     el('div', { class: 'stack' }, el('h1', { text: t('welcome') }), el('p', { class: 'muted', style: { margin: 0 }, text: t('loginSub') })),
     el('label', { class: 'field', for: 'u' }, t('username'), user),
     el('label', { class: 'field', for: 'p' }, t('password'), pw.wrap),

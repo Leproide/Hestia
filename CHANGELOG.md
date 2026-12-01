@@ -2,6 +2,11 @@
 
 Author: https://github.com/Leproide — License: GPL-3.0
 
+## 2.0.3
+
+- Android: in-app updates. Once a day (can be turned off in Settings) the app checks the latest release on GitHub; if it is newer it offers to update. The APK is checked against the release's SHA256SUMS and handed to the system installer: the user always confirms and Android accepts it only if it is signed with the same key.
+- New Hestia icon: Android launcher (adaptive, with themed monochrome variant), pairing screen, web favicon, apple-touch icon, sign-in page and sidebar.
+
 ## 2.0.2
 
 - Updater: fixed a deadlock when updating from 2.0.0 to 2.0.1. The service now depends on the boot recovery unit, and that unit waited for the update lock held by the updater that was starting the service. Boot recovery no longer waits when an updater is running (that updater owns the transaction), and the recovery unit has a start timeout.

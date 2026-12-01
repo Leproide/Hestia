@@ -2,5 +2,5 @@
 <!-- Hestia - Author: https://github.com/Leproide - SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <color name="window_bg">#FFF5F5F2</color>
-    <color name="launcher_bg">#FF3B5BDB</color>
+    <color name="launcher_bg">#FF00202A</color>
 </resources>

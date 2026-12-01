@@ -53,6 +53,20 @@ class Prefs(context: Context) {
             .getOrDefault(ThemeMode.SYSTEM)
         set(v) = sp.edit().putString("theme", v.name).apply()
 
+    /** In-app update check (GitHub releases), on by default. */
+    var updateCheck: Boolean
+        get() = sp.getBoolean("update_check", true)
+        set(v) = sp.edit().putBoolean("update_check", v).apply()
+
+    var updateLastCheck: Long
+        get() = sp.getLong("update_last_check", 0L)
+        set(v) = sp.edit().putLong("update_last_check", v).apply()
+
+    /** Version the user answered "Later" to: no automatic reminder for it. */
+    var updateSkipped: String
+        get() = sp.getString("update_skipped", "") ?: ""
+        set(v) = sp.edit().putString("update_skipped", v).apply()
+
     var token: String?
         get() = sp.getString("token", null)?.let { SecureBox.decrypt(it) }
         set(v) {

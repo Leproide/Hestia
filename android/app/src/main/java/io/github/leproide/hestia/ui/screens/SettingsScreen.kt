@@ -44,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -58,6 +59,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.leproide.hestia.HestiaApp
 import io.github.leproide.hestia.R
 import io.github.leproide.hestia.data.ThemeMode
 import io.github.leproide.hestia.ui.AppState
@@ -173,6 +175,33 @@ fun SettingsScreen(state: AppState) {
                 } else {
                     Text(stringResource(R.string.language_hint_old), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            val updates = (ctx.applicationContext as HestiaApp).updates
+            Section(stringResource(R.string.app_updates)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(stringResource(R.string.update_check_auto), style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(R.string.update_check_hint), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = updates.enabled, onCheckedChange = { updates.changeEnabled(it) })
+                }
+                Text(stringResource(R.string.update_version, updates.currentVersion(ctx)),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val rel = updates.available
+                if (rel != null) {
+                    OutlinedButton(
+                        onClick = { updates.openDialog() },
+                        enabled = !updates.installing,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.update_available_title, rel.version), maxLines = 1) }
+                } else {
+                    OutlinedButton(
+                        onClick = { scope.launch { updates.check(ctx, manual = true) } },
+                        enabled = !updates.checking && !updates.installing,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.update_check_now), maxLines = 1) }
                 }
             }
             Spacer(Modifier.height(8.dp))

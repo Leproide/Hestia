@@ -23,14 +23,19 @@ package io.github.leproide.hestia
 import android.app.Application
 import io.github.leproide.hestia.data.Prefs
 import io.github.leproide.hestia.ui.AppState
+import io.github.leproide.hestia.ui.UpdateState
 
 /** Holds the app state so it survives activity recreation (rotation, language change). */
 class HestiaApp : Application() {
     lateinit var state: AppState
         private set
+    lateinit var updates: UpdateState
+        private set
 
     override fun onCreate() {
         super.onCreate()
-        state = AppState(Prefs(this))
+        val prefs = Prefs(this)
+        state = AppState(prefs)
+        updates = UpdateState(prefs, state)
     }
 }

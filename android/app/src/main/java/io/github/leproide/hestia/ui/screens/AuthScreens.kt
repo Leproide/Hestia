@@ -32,7 +32,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import io.github.leproide.hestia.ui.PairLink
 import io.github.leproide.hestia.ui.UiMessage
-import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,7 +46,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -134,13 +133,7 @@ fun LoginScreen(state: AppState) {
             .padding(horizontal = 28.dp, vertical = 40.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        Box(
-            Modifier.size(64.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(20.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(painterResource(R.drawable.ic_check), null, tint = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(32.dp))
-        }
+        Image(painterResource(R.drawable.hestia_logo), contentDescription = null, modifier = Modifier.size(72.dp))
         Text(stringResource(R.string.pair_title), style = MaterialTheme.typography.headlineMedium)
         Text(stringResource(R.string.pair_subtitle), color = MaterialTheme.colorScheme.onSurfaceVariant)
 

@@ -618,7 +618,7 @@ func TestWebCookieSessionAndCSRF(t *testing.T) {
 
 func TestWebUIServed(t *testing.T) {
 	c, _ := setup(t)
-	for _, p := range []string{"/", "/assets/app.js", "/assets/app.css", "/assets/icon.svg"} {
+	for _, p := range []string{"/", "/assets/app.js", "/assets/app.css", "/assets/icon-192.png", "/assets/apple-touch-icon.png"} {
 		res, err := http.Get(c.srv.URL + p)
 		if err != nil {
 			t.Fatal(err)

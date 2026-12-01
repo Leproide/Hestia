@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/hestia-icon.png" alt="Hestia" width="128"></p>
+
 # Hestia
 
 **Shared lists for families and small groups** (groceries, take-away orders, pizza night, to-dos) on a server you host yourself. Everyone sees the same list live, ticks items off from the phone or the browser, and only the people you choose can see each list.
@@ -78,7 +80,7 @@ openssl pkeyutl -verify -pubin -inkey hv/pub.pem -rawin -in hv/manifest.json -si
 
 ## Android app
 
-Download `hestia-android-X.Y.Z.apk` from the [releases](https://github.com/Leproide/Hestia/releases) and open it on the phone (allow installing apps from that source when asked). First start: *Scan QR code* (from *Settings → Sessions and devices → Pair an app* in the web UI) or *Enter server and code manually* (the server field starts empty). The credential is encrypted with an Android Keystore key; HTTPS only. *Sign out* unpairs the phone; if the server cannot be reached the app says so and the device should be revoked from the web UI.
+Download `hestia-android-X.Y.Z.apk` from the [releases](https://github.com/Leproide/Hestia/releases) and open it on the phone (allow installing apps from that source when asked). First start: *Scan QR code* (from *Settings → Sessions and devices → Pair an app* in the web UI) or *Enter server and code manually* (the server field starts empty). The credential is encrypted with an Android Keystore key; HTTPS only. **Updates**: once a day the app checks the latest release on GitHub and, if there is a new version, offers to install it (*Settings → App updates*, can be turned off). The download is checked against the release's `SHA256SUMS`, the user always confirms, and Android accepts it only if it is signed with the same key as the installed app. The first time, Android asks to allow Hestia to install apps. *Sign out* unpairs the phone; if the server cannot be reached the app says so and the device should be revoked from the web UI.
 
 Build on Windows: `.\scripts\build-android.ps1 -DebugBuild`. Toolchain: AGP 9.5.0, Gradle 9.6.1, Kotlin/Compose compiler 2.2.10, Compose BOM 2026.09.00, play-services-code-scanner 16.1.0; minSdk 26, targetSdk 36.
 
