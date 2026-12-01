@@ -235,6 +235,13 @@
     lastSeen: 'Last seen {0}', revoke: 'Revoke', signOutOthers: 'Sign out other browsers', rename: 'Rename', noDevices: 'No app paired yet.',
     pairDevice: 'Pair an app', pairTitle: 'Pair the Android app', pairText: 'In the app choose "Scan QR code", or "Enter manually" with the server and code below.',
     pairServer: 'Server', pairCode: 'Code', pairExpires: 'Valid once, for {0}', pairExpired: 'The code has expired.', pairDone: 'Done',
+    pairHow: 'How do you want to pair?', pairQrOpt: 'QR code (10 min)', pairLinkOpt: 'Link {0} h',
+    pairQrHint: 'Scan it now with the app from another screen.',
+    pairLinkHint: 'A link that opens the app with server and code filled in: useful on this same phone, or to send to yourself. Valid once; until it is used or expires, whoever has it can pair a phone to your account.',
+    pairNext: 'Continue', pairLinkTitle: 'Pairing link', pairLinkText: 'Open it on the phone with the Hestia app installed. It works once.',
+    pairLinkUntil: 'Valid until {0}', share: 'Share', invites: 'Pending pairing codes', inviteQr: 'QR code', inviteLink: 'Link',
+    inviteUntil: 'until {0}', cancelInvite: 'Cancel', pairFor: 'Pair an app for {0}',
+    pairLinkHintFor: 'A link that opens the app with server and code filled in, to send to {0}. Valid once; until it is used or expires, whoever has it can pair a phone to {0}\'s account.',
     deviceName: 'Device name', system: 'System', serverSettings: 'Server settings',
     publicUrl: 'Public address (https://…)', publicUrlHint: 'Used in the pairing QR codes.',
     repoUrl: 'Release repository (optional)', repoUrlHint: 'e.g. https://github.com/Leproide/Hestia. Empty = no automatic check: update by uploading a package.',
@@ -278,6 +285,13 @@
     lastSeen: 'Ultimo accesso {0}', revoke: 'Revoca', signOutOthers: 'Esci dagli altri browser', rename: 'Rinomina', noDevices: 'Nessuna app associata.',
     pairDevice: "Associa un'app", pairTitle: "Associa l'app Android", pairText: 'Nell\'app scegli "Scansiona QR code", oppure "Inserisci manualmente" con server e codice qui sotto.',
     pairServer: 'Server', pairCode: 'Codice', pairExpires: 'Valido una volta, per {0}', pairExpired: 'Il codice è scaduto.', pairDone: 'Fatto',
+    pairHow: 'Come vuoi associare l\'app?', pairQrOpt: 'QR code (10 min)', pairLinkOpt: 'Link {0} ore',
+    pairQrHint: 'Da inquadrare subito con l\'app, da un altro schermo.',
+    pairLinkHint: 'Un link che apre l\'app con server e codice già compilati: utile su questo stesso telefono o da mandare a te stesso. Vale una volta; finché non viene usato o non scade, chi lo ha può associare un telefono al tuo account.',
+    pairNext: 'Continua', pairLinkTitle: 'Link di associazione', pairLinkText: 'Aprilo sul telefono con l\'app Hestia installata. Funziona una volta sola.',
+    pairLinkUntil: 'Valido fino al {0}', share: 'Condividi', invites: 'Codici di associazione in sospeso', inviteQr: 'QR code', inviteLink: 'Link',
+    inviteUntil: 'fino al {0}', cancelInvite: 'Annulla', pairFor: 'Associa un\'app per {0}',
+    pairLinkHintFor: 'Un link che apre l\'app con server e codice già compilati, da mandare a {0}. Vale una volta; finché non viene usato o non scade, chi lo ha può associare un telefono all\'account di {0}.',
     deviceName: 'Nome dispositivo', system: 'Sistema', serverSettings: 'Impostazioni del server',
     publicUrl: 'Indirizzo pubblico (https://…)', publicUrlHint: 'Usato nei QR code di associazione.',
     repoUrl: 'Repository dei rilasci (facoltativo)', repoUrlHint: 'Es. https://github.com/Leproide/Hestia. Vuoto = nessun controllo automatico: aggiorni caricando un pacchetto.',
@@ -322,6 +336,7 @@
     download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
     upload: '<path d="M12 20V9M7 14l5-5 5 5M5 4h14"/>',
     qr: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2"/>',
+    link: '<path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/>',
   });
 
   function icon(name) {
@@ -1120,7 +1135,7 @@
             await loadUsers(); toast(t('saved')); renderUserEditor(id);
           });
         }) }) : null,
-      orig && !isSelf ? el('div', { class: 'stack' }, el('h3', { text: t('sessions') }), accessList(`/api/admin/users/${encodeURIComponent(id)}`, false)) : null,
+      orig && !isSelf ? el('div', { class: 'stack' }, el('h3', { text: t('sessions') }), accessList(`/api/admin/users/${encodeURIComponent(id)}`, false, orig.displayName, orig.active)) : null,
       id && !isSelf ? el('button', { type: 'button', class: 'btn danger block', text: t('removeUser'),
         onclick: () => confirmDialog(t('removeUserQ', orig.displayName), t('delete'), () => guard(async () => {
           await api('DELETE', `/api/admin/users/${encodeURIComponent(id)}`);
@@ -1511,7 +1526,8 @@
 
   // -------------------------------------------- sessions and devices --
   /** Renders sessions/devices of a user (base = '/api/me' or admin path). */
-  function accessList(base, isMe) {
+  // forName/active: admin view of another user (pairing on their behalf).
+  function accessList(base, isMe, forName, active = true) {
     const box = el('div', { class: 'stack' });
     async function paint() {
       const a = (await api('GET', `${base}/access`)).data;
@@ -1542,15 +1558,64 @@
           await api('POST', '/api/me/sessions/revoke-others'); await paint();
         }) }) : null,
         el('h3', { text: t('devicesT') }), el('div', { class: 'card' }, devKids),
-        isMe ? el('button', { type: 'button', class: 'btn', onclick: () => pairDialog(paint) }, icon('qr'), t('pairDevice')) : null,
+        isMe || active ? el('button', { type: 'button', class: 'btn', onclick: () => pairDialog(paint, base, isMe ? null : forName) }, icon('qr'),
+          isMe ? t('pairDevice') : t('pairFor', forName)) : null,
+        (a.invites || []).length ? el('h3', { text: t('invites') }) : null,
+        (a.invites || []).length ? el('div', { class: 'card' }, a.invites.map((v) => el('div', { class: 'person' }, icon(v.link ? 'link' : 'qr'),
+          el('div', { class: 'who' }, el('b', { text: v.link ? t('inviteLink') : t('inviteQr') }),
+            el('span', { class: 'muted small', text: t('inviteUntil', fmtDate(v.expiresAt)) })),
+          el('button', { type: 'button', class: 'btn ghost', style: { color: 'var(--danger)' }, text: t('cancelInvite'), onclick: () => guard(async () => {
+            await api('DELETE', `${base}/pairing/${encodeURIComponent(v.id)}`); await paint();
+          }) })))) : null,
       ].filter(Boolean));
     }
     guard(paint);
     return box;
   }
 
-  async function pairDialog(after) {
-    const r = await guard(() => api('POST', '/api/me/pairing'));
+  /** Asks how to pair: QR code now (10 min) or a link valid 12-72 hours. */
+  // base: '/api/me' or '/api/admin/users/{id}'; forName: that user's name (admin).
+  function pairDialog(after, base = '/api/me', forName = null) {
+    let hours = 0;
+    const chips = el('div', { class: 'chips' });
+    const hint = el('p', { class: 'muted small' });
+    function paint() {
+      chips.replaceChildren(chip(t('pairQrOpt'), hours === 0, () => { hours = 0; paint(); }),
+        ...[12, 24, 48, 72].map((h) => chip(t('pairLinkOpt', h), hours === h, () => { hours = h; paint(); })));
+      hint.textContent = hours ? (forName ? t('pairLinkHintFor', forName) : t('pairLinkHint')) : t('pairQrHint');
+    }
+    paint();
+    const d = dialog(forName ? t('pairFor', forName) : t('pairHow'), [chips, hint], [
+      el('button', { type: 'button', class: 'btn secondary', text: t('cancel'), onclick: () => d.close() }),
+      el('button', { type: 'button', class: 'btn', text: t('pairNext'), onclick: () => {
+        d.close();
+        if (hours) pairLinkDialog(hours, after, base, forName); else pairQrDialog(after, base);
+      } }),
+    ]);
+  }
+
+  async function pairLinkDialog(hours, after, base, forName) {
+    const r = await guard(() => api('POST', `${base}/pairing`, { hours }));
+    if (!r) return;
+    const p = r.data;
+    const field = el('input', { type: 'text', readonly: true, value: p.link, class: 'mono', 'aria-label': t('pairLinkTitle') });
+    const copyBtn = el('button', { type: 'button', class: 'btn secondary', text: t('copy'), onclick: async () => {
+      try { await navigator.clipboard.writeText(p.link); toast(t('copied')); } catch { field.select(); }
+    } });
+    const shareBtn = navigator.share ? el('button', { type: 'button', class: 'btn secondary', text: t('share'), onclick: async () => {
+      try { await navigator.share({ title: 'Hestia', url: p.link }); } catch { /* cancelled */ }
+    } }) : null;
+    const d = dialog(t('pairLinkTitle'), [
+      el('p', { text: t('pairLinkText') }), field,
+      el('div', { class: 'row' }, copyBtn, shareBtn),
+      el('p', { class: 'muted small', text: t('pairLinkUntil', fmtDate(p.expiresAt)) }),
+      el('p', { class: 'muted small', text: forName ? t('pairLinkHintFor', forName) : t('pairLinkHint') }),
+    ], [el('button', { type: 'button', class: 'btn', text: t('pairDone'), onclick: () => d.close() })]);
+    d.addEventListener('close', () => { if (after) guard(after); });
+  }
+
+  async function pairQrDialog(after, base = '/api/me') {
+    const r = await guard(() => api('POST', `${base}/pairing`));
     if (!r) return;
     const p = r.data;
     const left = el('p', { class: 'muted small' });

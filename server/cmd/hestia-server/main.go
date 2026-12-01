@@ -439,7 +439,7 @@ func cmdPairing(args []string) error {
 		if server = d.Settings.PublicURL; server == "" {
 			return errors.New("public URL not set (hestia-server settings --public-url https://...)")
 		}
-		return pairing.Add(d, u.ID, digest, now)
+		return pairing.Add(d, u.ID, digest, now, pairing.TTL, false)
 	})
 	if err != nil {
 		return err

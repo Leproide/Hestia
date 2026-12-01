@@ -118,7 +118,8 @@ private fun Root(state: AppState) {
     val updates = (ctx.applicationContext as HestiaApp).updates
 
     LaunchedEffect(Unit) { if (state.screen == Screen.Loading) state.start() }
-    LaunchedEffect(Unit) { updates.check(ctx, manual = false) }
+    // Every time the app comes to the foreground (see UpdateState.check).
+    LaunchedEffect(state.foreground) { if (state.foreground) updates.check(ctx, manual = false) }
 
     // The installer's confirmation dialog is started from the visible activity.
     val confirm = updates.pendingConfirm

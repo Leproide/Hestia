@@ -183,13 +183,13 @@
     <!-- In-app updates (2.0.3) -->
     <string name="app_updates">App updates</string>
     <string name="update_check_auto">Check for new versions</string>
-    <string name="update_check_hint">Once a day on github.com/Leproide/Hestia. Nothing is installed without your confirmation.</string>
+    <string name="update_check_hint">Each time you open the app, on github.com/Leproide/Hestia. \"Not now\" waits until tomorrow. Nothing is installed without your confirmation.</string>
     <string name="update_check_now">Check now</string>
     <string name="update_version">Installed version: %1$s</string>
     <string name="update_available_title">Hestia %1$s is available</string>
     <string name="update_available_text">Download and install the new version now? Your lists and sign-in are kept.</string>
     <string name="update_install">Update</string>
-    <string name="update_later">Later</string>
+    <string name="update_later">Not now</string>
     <string name="update_none">You have the latest version.</string>
     <string name="update_failed">Update not completed. Try again later.</string>
     <string name="update_allow_install">Allow Hestia to install apps, then tap Update again.</string>

@@ -197,6 +197,8 @@ type PairingCode struct {
 	UserID    string    `json:"userId"`
 	CreatedAt time.Time `json:"createdAt"`
 	ExpiresAt time.Time `json:"expiresAt"`
+	// Link marks a code created as a shareable invite link (longer life).
+	Link bool `json:"link,omitempty"`
 }
 
 // Store guards Data with a RWMutex and persists every mutation.

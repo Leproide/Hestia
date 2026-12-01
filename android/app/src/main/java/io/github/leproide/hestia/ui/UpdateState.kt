@@ -35,8 +35,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.time.LocalDate
+import java.time.ZoneId
 
-/** In-app update state: daily check (if enabled), dialog, download, install. */
+/**
+ * In-app update state: check every time the app comes to the foreground (if
+ * enabled), dialog, download, install. "Not now" silences the automatic
+ * reminder until the next day.
+ */
 class UpdateState(private val prefs: Prefs, private val app: AppState) {
     var enabled by mutableStateOf(prefs.updateCheck)
         private set
@@ -70,18 +76,28 @@ class UpdateState(private val prefs: Prefs, private val app: AppState) {
     // Debug builds are signed with another key: Android would refuse the update.
     private fun isDebug(ctx: Context) = (ctx.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
-    /** Automatic check at most once every 20 hours; [manual] ignores the limit. */
+    /**
+     * Automatic check each time the app is opened, unless snoozed with "Not
+     * now" (until tomorrow). Openings within a few minutes reuse the last
+     * answer, to stay well inside GitHub's API limits. [manual] skips both.
+     */
     suspend fun check(ctx: Context, manual: Boolean) {
         if (checking || installing) return
         val now = System.currentTimeMillis()
-        if (!manual && (!enabled || isDebug(ctx) || now - prefs.updateLastCheck < 20L * 3600 * 1000)) return
+        if (!manual) {
+            if (!enabled || isDebug(ctx) || now < prefs.updateSnoozeUntil) return
+            if (now - prefs.updateLastCheck < RECHECK_MS) {
+                if (available != null) showDialog = true
+                return
+            }
+        }
         checking = true
         try {
             val rel = withContext(Dispatchers.IO) { AppUpdater.latest() }
             prefs.updateLastCheck = now
             if (rel != null && AppUpdater.isNewer(rel.version, currentVersion(ctx))) {
                 available = rel
-                if (manual || prefs.updateSkipped != rel.version) showDialog = true
+                showDialog = true
             } else {
                 available = null
                 if (manual) app.message = UiMessage(R.string.update_none)
@@ -95,9 +111,10 @@ class UpdateState(private val prefs: Prefs, private val app: AppState) {
         }
     }
 
-    /** "Later": no automatic reminder for this version (Settings can still install it). */
+    /** "Not now": no automatic reminder until tomorrow (Settings can still install it). */
     fun later() {
-        available?.let { prefs.updateSkipped = it.version }
+        prefs.updateSnoozeUntil = LocalDate.now().plusDays(1)
+            .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
         showDialog = false
     }
 
@@ -138,5 +155,9 @@ class UpdateState(private val prefs: Prefs, private val app: AppState) {
 
     fun installFailed() {
         app.message = UiMessage(R.string.update_failed)
+    }
+
+    private companion object {
+        const val RECHECK_MS = 10L * 60 * 1000
     }
 }

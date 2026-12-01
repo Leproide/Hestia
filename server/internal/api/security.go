@@ -187,11 +187,14 @@ func (s *Server) securityRoutes() {
 	m.HandleFunc("PUT /api/me/devices/{did}", s.authed(s.handleRenameMyDevice, false))
 	m.HandleFunc("DELETE /api/me/devices/{did}", s.authed(s.handleRevokeMyDevice, false))
 	m.HandleFunc("POST /api/me/pairing", s.authed(webOnly(s.handleNewPairing), false))
+	m.HandleFunc("DELETE /api/me/pairing/{pid}", s.authed(webOnly(s.handleCancelPairing), false))
 
 	m.HandleFunc("GET /api/admin/users/{id}/access", s.authed(s.admin(s.handleUserAccess), false))
 	m.HandleFunc("DELETE /api/admin/users/{id}/sessions/{sid}", s.authed(s.admin(s.handleAdminRevokeSession), false))
 	m.HandleFunc("PUT /api/admin/users/{id}/devices/{did}", s.authed(s.admin(s.handleAdminRenameDevice), false))
 	m.HandleFunc("DELETE /api/admin/users/{id}/devices/{did}", s.authed(s.admin(s.handleAdminRevokeDevice), false))
+	m.HandleFunc("POST /api/admin/users/{id}/pairing", s.authed(s.admin(webOnly(s.handleAdminNewPairing)), false))
+	m.HandleFunc("DELETE /api/admin/users/{id}/pairing/{pid}", s.authed(s.admin(webOnly(s.handleAdminCancelPairing)), false))
 	m.HandleFunc("POST /api/admin/users/{id}/mfa/reset", s.authed(s.admin(webOnly(s.handleAdminResetMFA)), false))
 	m.HandleFunc("GET /api/admin/settings", s.authed(s.admin(s.handleGetSettings), false))
 	m.HandleFunc("PUT /api/admin/settings", s.authed(s.admin(webOnly(s.handlePutSettings)), false))
@@ -470,6 +473,7 @@ type deviceView struct {
 func (s *Server) accessOf(uid string, cur session) map[string]any {
 	sessions := []sessionView{}
 	devices := []deviceView{}
+	invites := []inviteView{}
 	now := s.now()
 	s.st.Read(func(d *store.Data) {
 		for _, se := range d.Sessions {
@@ -484,10 +488,24 @@ func (s *Server) accessOf(uid string, cur session) map[string]any {
 					Name: dv.Name, Platform: dv.Platform, CreatedAt: dv.CreatedAt, LastSeen: dv.LastSeen, LastIP: dv.LastIP})
 			}
 		}
+		for _, pc := range d.PairingCodes {
+			if pc.UserID == uid && now.Before(pc.ExpiresAt) {
+				invites = append(invites, inviteView{ID: pairing.ID(pc.Digest), Link: pc.Link, CreatedAt: pc.CreatedAt, ExpiresAt: pc.ExpiresAt})
+			}
+		}
 	})
+	sort.Slice(invites, func(i, j int) bool { return invites[i].ExpiresAt.Before(invites[j].ExpiresAt) })
 	sort.Slice(sessions, func(i, j int) bool { return sessions[i].LastSeen.After(sessions[j].LastSeen) })
 	sort.Slice(devices, func(i, j int) bool { return devices[i].CreatedAt.Before(devices[j].CreatedAt) })
-	return map[string]any{"sessions": sessions, "devices": devices}
+	return map[string]any{"sessions": sessions, "devices": devices, "invites": invites}
+}
+
+// inviteView is a pending pairing code or invite link (never the code itself).
+type inviteView struct {
+	ID        string    `json:"id"`
+	Link      bool      `json:"link"`
+	CreatedAt time.Time `json:"createdAt"`
+	ExpiresAt time.Time `json:"expiresAt"`
 }
 
 func (s *Server) handleMyAccess(w http.ResponseWriter, r *http.Request) {
@@ -618,7 +636,55 @@ func (s *Server) handleAdminRevokeDevice(w http.ResponseWriter, r *http.Request)
 // ---- pairing ----
 
 func (s *Server) handleNewPairing(w http.ResponseWriter, r *http.Request) {
-	uid := currentSession(r).userID
+	s.newPairing(w, r, currentSession(r).userID)
+}
+
+// handleAdminNewPairing: an administrator creates a QR code or a pairing
+// link for another user (e.g. to set up a family member's phone). The
+// resulting device appears in that user's own list and can be revoked there.
+func (s *Server) handleAdminNewPairing(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	active, found := false, false
+	if validID(id) {
+		s.st.Read(func(d *store.Data) {
+			if u := d.UserByID(id); u != nil {
+				found, active = true, u.Active
+			}
+		})
+	}
+	if !found {
+		writeErr(w, http.StatusNotFound, "not_found")
+		return
+	}
+	if !active {
+		writeErr(w, http.StatusConflict, "user_inactive")
+		return
+	}
+	s.newPairing(w, r, id)
+}
+
+func (s *Server) handleAdminCancelPairing(w http.ResponseWriter, r *http.Request) {
+	s.cancelPairing(w, r.PathValue("id"), r.PathValue("pid"))
+}
+
+// newPairing creates a pending code for uid and answers with it.
+func (s *Server) newPairing(w http.ResponseWriter, r *http.Request, uid string) {
+	// Optional body {"hours": 12|24|48|72}: a shareable invite link instead
+	// of the 10-minute QR code. No body = QR code (older clients).
+	var in struct {
+		Hours int `json:"hours"`
+	}
+	if r.ContentLength != 0 && !decode(w, r, &in) {
+		return
+	}
+	ttl, link := pairing.TTL, false
+	if in.Hours != 0 {
+		if !pairing.LinkHours[in.Hours] {
+			writeErr(w, http.StatusBadRequest, "invalid_duration")
+			return
+		}
+		ttl, link = time.Duration(in.Hours)*time.Hour, true
+	}
 	var server string
 	s.st.Read(func(d *store.Data) { server = d.Settings.PublicURL })
 	if server == "" {
@@ -632,7 +698,7 @@ func (s *Server) handleNewPairing(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.now()
 	err = s.st.Update(func(d *store.Data) error {
-		if err := pairing.Add(d, uid, digest, now); err != nil {
+		if err := pairing.Add(d, uid, digest, now, ttl, link); err != nil {
 			return fail(http.StatusTooManyRequests, "too_many_pairing_codes")
 		}
 		return nil
@@ -647,8 +713,35 @@ func (s *Server) handleNewPairing(w http.ResponseWriter, r *http.Request) {
 		writeFail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"code": code, "server": server, "uri": uri,
-		"qr": img.DataURI(), "expiresAt": now.Add(pairing.TTL)})
+	out := map[string]any{"id": pairing.ID(digest), "code": code, "server": server, "uri": uri,
+		"qr": img.DataURI(), "expiresAt": now.Add(ttl)}
+	if link {
+		out["link"] = pairing.LinkURL(server, code)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// handleCancelPairing removes one of the caller's pending codes or links.
+func (s *Server) handleCancelPairing(w http.ResponseWriter, r *http.Request) {
+	s.cancelPairing(w, currentSession(r).userID, r.PathValue("pid"))
+}
+
+func (s *Server) cancelPairing(w http.ResponseWriter, uid, id string) {
+	if len(id) != 16 {
+		writeErr(w, http.StatusNotFound, "not_found")
+		return
+	}
+	err := s.st.Update(func(d *store.Data) error {
+		if !pairing.Cancel(d, uid, id) {
+			return fail(http.StatusNotFound, "not_found")
+		}
+		return nil
+	})
+	if err != nil {
+		writeFail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // handlePair exchanges a one-time pairing code for a device credential.

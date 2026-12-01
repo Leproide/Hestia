@@ -34,6 +34,10 @@ import (
 	"github.com/Leproide/Hestia/server/internal/store"
 )
 
+// LinkHours are the lifetimes allowed for invite links (the QR code shown
+// on screen keeps the short TTL).
+var LinkHours = map[int]bool{12: true, 24: true, 48: true, 72: true}
+
 const (
 	TTL         = 10 * time.Minute
 	MaxPerUser  = 5
@@ -82,8 +86,9 @@ func Digest(code string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Add stores a pending code for userID (call inside store.Update).
-func Add(d *store.Data, userID, digest string, now time.Time) error {
+// Add stores a pending code for userID (call inside store.Update). ttl is
+// TTL for a QR code or LinkHours for an invite link.
+func Add(d *store.Data, userID, digest string, now time.Time, ttl time.Duration, link bool) error {
 	n, kept := 0, d.PairingCodes[:0]
 	for _, p := range d.PairingCodes {
 		if now.After(p.ExpiresAt) {
@@ -98,8 +103,35 @@ func Add(d *store.Data, userID, digest string, now time.Time) error {
 	if n >= MaxPerUser || len(kept) >= MaxPending {
 		return ErrTooMany
 	}
-	d.PairingCodes = append(d.PairingCodes, &store.PairingCode{Digest: digest, UserID: userID, CreatedAt: now, ExpiresAt: now.Add(TTL)})
+	d.PairingCodes = append(d.PairingCodes, &store.PairingCode{Digest: digest, UserID: userID, CreatedAt: now,
+		ExpiresAt: now.Add(ttl), Link: link})
 	return nil
+}
+
+// ID is the public handle of a pending code (a prefix of its digest, which
+// itself is a hash of the code): enough to list and cancel it.
+func ID(digest string) string {
+	if len(digest) < 16 {
+		return digest
+	}
+	return digest[:16]
+}
+
+// Cancel removes a pending code of userID by ID; false if not found.
+func Cancel(d *store.Data, userID, id string) bool {
+	for i, p := range d.PairingCodes {
+		if p.UserID == userID && ID(p.Digest) == id {
+			d.PairingCodes = append(d.PairingCodes[:i:i], d.PairingCodes[i+1:]...)
+			return true
+		}
+	}
+	return false
+}
+
+// LinkURL is the invite page; the code travels in the fragment, which the
+// browser never sends to the server (nor to logs or Referer headers).
+func LinkURL(server, code string) string {
+	return server + "/pair#v=1&c=" + url.QueryEscape(code)
 }
 
 // Take removes and returns the user id of a valid code (single use).

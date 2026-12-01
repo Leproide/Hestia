@@ -62,10 +62,10 @@ class Prefs(context: Context) {
         get() = sp.getLong("update_last_check", 0L)
         set(v) = sp.edit().putLong("update_last_check", v).apply()
 
-    /** Version the user answered "Later" to: no automatic reminder for it. */
-    var updateSkipped: String
-        get() = sp.getString("update_skipped", "") ?: ""
-        set(v) = sp.edit().putString("update_skipped", v).apply()
+    /** "Not now": no automatic update reminder before this time (ms). */
+    var updateSnoozeUntil: Long
+        get() = sp.getLong("update_snooze_until", 0L)
+        set(v) = sp.edit().putLong("update_snooze_until", v).apply()
 
     var token: String?
         get() = sp.getString("token", null)?.let { SecureBox.decrypt(it) }

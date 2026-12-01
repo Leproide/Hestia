@@ -47,7 +47,7 @@ var contentTypes = map[string]string{
 	".json": "application/manifest+json",
 }
 
-// Handler serves "/" (the app shell) and "/assets/*".
+// Handler serves "/" (the app shell), "/pair" (invite page) and "/assets/*".
 func Handler() http.Handler {
 	static, err := fs.Sub(files, "static")
 	if err != nil {
@@ -63,6 +63,9 @@ func Handler() http.Handler {
 		switch {
 		case p == "/" || p == "/index.html":
 			name = "index.html"
+		case p == "/pair":
+			// Invite link landing page (the code is in the URL fragment).
+			name = "pair.html"
 		case strings.HasPrefix(p, "/assets/"):
 			name = strings.TrimPrefix(path.Clean(p), "/")
 			if strings.Contains(name, "..") {

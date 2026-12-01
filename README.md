@@ -20,7 +20,7 @@ Hestia is one small Go server with a built-in web UI, plus an Android app. Named
 - Per-list visibility chosen by the owner; per-user permissions (create, share, delete others' lists).
 - Accounts created by an administrator (no public sign-up); avatars and colours.
 - **Two-factor authentication** (TOTP) for the web UI, with recovery codes and an optional obligation for everyone.
-- **App pairing** with a one-time QR code: the phone never stores a password and can be revoked at any time.
+- **App pairing** with a one-time QR code (10 minutes) or a pairing link valid 12, 24, 48 or 72 hours that opens the app with everything filled in (handy on the same phone); an admin can create them for other users too, to set up a family member's phone: the phone never stores a password and can be revoked at any time.
 - **Updates from the web UI**: signed packages, automatic backup, data migrations and automatic rollback; by default new releases are checked daily on [github.com/Leproide/Hestia](https://github.com/Leproide/Hestia) and installed only when an admin confirms.
 - **Encrypted export/import** of the whole instance, to restore or move the server.
 - **Guided installer** for Debian/Ubuntu/Raspberry Pi OS and Fedora/RHEL (systemd + nginx, Let's Encrypt).
@@ -80,7 +80,7 @@ openssl pkeyutl -verify -pubin -inkey hv/pub.pem -rawin -in hv/manifest.json -si
 
 ## Android app
 
-Download `hestia-android-X.Y.Z.apk` from the [releases](https://github.com/Leproide/Hestia/releases) and open it on the phone (allow installing apps from that source when asked). First start: *Scan QR code* (from *Settings → Sessions and devices → Pair an app* in the web UI) or *Enter server and code manually* (the server field starts empty). The credential is encrypted with an Android Keystore key; HTTPS only. **Updates**: once a day the app checks the latest release on GitHub and, if there is a new version, offers to install it (*Settings → App updates*, can be turned off). The download is checked against the release's `SHA256SUMS`, the user always confirms, and Android accepts it only if it is signed with the same key as the installed app. The first time, Android asks to allow Hestia to install apps. *Sign out* unpairs the phone; if the server cannot be reached the app says so and the device should be revoked from the web UI.
+Download `hestia-android-X.Y.Z.apk` from the [releases](https://github.com/Leproide/Hestia/releases) and open it on the phone (allow installing apps from that source when asked). First start: *Scan QR code* (from *Settings → Sessions and devices → Pair an app* in the web UI), open a pairing link created in the same place (the app opens with server and code filled in; pending codes and links are listed there and can be cancelled) or *Enter server and code manually* (the server field starts empty). The credential is encrypted with an Android Keystore key; HTTPS only. **Updates**: every time it is opened the app checks the latest release on GitHub and, if there is a new version, offers to install it; *Not now* postpones the reminder to the next day (*Settings → App updates*, can be turned off). The download is checked against the release's `SHA256SUMS`, the user always confirms, and Android accepts it only if it is signed with the same key as the installed app. The first time, Android asks to allow Hestia to install apps. *Sign out* unpairs the phone; if the server cannot be reached the app says so and the device should be revoked from the web UI.
 
 Build on Windows: `.\scripts\build-android.ps1 -DebugBuild`. Toolchain: AGP 9.5.0, Gradle 9.6.1, Kotlin/Compose compiler 2.2.10, Compose BOM 2026.09.00, play-services-code-scanner 16.1.0; minSdk 26, targetSdk 36.
 
@@ -152,7 +152,10 @@ Everything is under `/api`. Apps send `Authorization: Bearer hsd_…`; the web U
 | GET | `/me/access` | sessions and devices |
 | DELETE | `/me/sessions/{id}` · POST `/me/sessions/revoke-others` | revoke |
 | PUT/DELETE | `/me/devices/{id}` | rename / revoke |
-| POST | `/me/pairing` | new pairing code + QR (web only) |
+| POST | `/me/pairing` | new pairing code + QR (web only); `{"hours": 12\|24\|48\|72}` returns a pairing link instead |
+| DELETE | `/me/pairing/{id}` | cancel a pending code or link (web only) |
+| POST | `/admin/users/{id}/pairing` | admin: code or link (`hours`) for another user (web only) |
+| DELETE | `/admin/users/{id}/pairing/{pid}` | admin: cancel it |
 | GET/PUT | `/admin/settings` | `{publicUrl,repoUrl,mfaRequired}` |
 | GET | `/admin/users/{id}/access` | sessions and devices of a user; DELETE `/sessions/{sid}`, PUT/DELETE `/devices/{did}` |
 | POST | `/admin/users/{id}/mfa/reset` | remove a user's second factor |
